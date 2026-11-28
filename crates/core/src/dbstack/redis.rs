@@ -51,7 +51,7 @@ pub(super) fn inspect(instance: &Instance) -> Result<(Vec<Setting>, Vec<Finding>
         findings.push(
             Finding::new(
                 Level::Info,
-                "password-required",
+                "auth-enabled",
                 "已开启口令鉴权；口令可用 password_env 指向环境变量，避免写进配置",
             )
             .at(entry.line),
@@ -199,7 +199,7 @@ mod tests {
         let (settings, findings) = sample("requirepass hunter2\n");
         assert!(!settings.iter().any(|s| s.value.contains("hunter2")));
         assert!(settings.iter().any(|s| s.key == "requirepass"));
-        assert!(findings.iter().any(|f| f.code == "password-required"));
+        assert!(findings.iter().any(|f| f.code == "auth-enabled"));
     }
 
     #[test]

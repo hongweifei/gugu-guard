@@ -486,8 +486,10 @@
     }
 }
 
-/* ── Web 服务视图 ─────────────────────────────────────── */
-.view-web {
+/* ── Web 服务与数据库视图 ───────────────────────────────
+   两者同构：左侧实例列表，右侧详情；共用 web-* 结构类。 */
+.view-web,
+.view-db {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -848,7 +850,8 @@
 }
 
 @media (max-width: 1180px) {
-    .view-web {
+    .view-web,
+    .view-db {
         height: auto;
     }
 
@@ -860,3 +863,121 @@
         max-height: 34vh;
     }
 }
+
+/* ── 数据库视图：巡检结论与参数表 ─────────────────────── */
+
+.db-findings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 220px;
+    margin: 0;
+    padding: 10px 12px;
+    background: var(--bg-sunken);
+    list-style: none;
+    overflow: auto;
+}
+
+.db-finding {
+    display: flex;
+    gap: 8px;
+    font-size: .76rem;
+    line-height: 1.6;
+}
+
+.db-finding-level {
+    flex: 0 0 auto;
+    height: fit-content;
+    padding: 0 6px;
+    border-radius: 3px;
+    background: var(--bg-hover);
+    color: var(--fg-3);
+    font-size: .68rem;
+}
+
+.db-finding-warn .db-finding-level {
+    background: var(--warn-soft);
+    color: var(--warn);
+}
+
+.db-finding-error .db-finding-level {
+    background: var(--bad-soft);
+    color: var(--bad);
+}
+
+.db-finding-text {
+    min-width: 0;
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+}
+
+.db-finding-code {
+    margin-right: 6px;
+    color: var(--fg-3);
+}
+
+.db-finding-line {
+    margin-left: 6px;
+    color: var(--fg-3);
+}
+
+.db-settings {
+    flex: 1;
+    min-height: 180px;
+}
+
+.dbtable th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-raised);
+    color: var(--fg-3);
+    font-size: .7rem;
+    font-weight: 550;
+    letter-spacing: .04em;
+    text-align: left;
+    text-transform: uppercase;
+}
+
+.dbtable td {
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+}
+
+.dbtable tbody tr:hover {
+    background: var(--bg-hover);
+}
+
+.dbt-key {
+    width: 30%;
+}
+
+.dbt-value {
+    width: 45%;
+    overflow-wrap: anywhere;
+}
+
+.dbt-where {
+    color: var(--fg-3);
+    font-size: .74rem;
+}
+
+.db-config-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: .76rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.db-config-text {
+    min-height: 260px;
+    margin: 0;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+

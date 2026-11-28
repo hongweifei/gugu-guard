@@ -56,6 +56,10 @@
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.3 3.3 4.8 3.3 7.5s-1.1 5.2-3.3 7.5C7.8 15.2 6.7 12.7 6.7 10S7.8 4.8 10 2.5z"/></svg>
                 <span>Web 服务</span>
             </button>
+            <button type="button" class="nav-item" data-view="db" id="nav-db">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><ellipse cx="10" cy="5" rx="6" ry="2.6"/><path d="M4 5v10c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6V5M4 10c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6"/></svg>
+                <span>数据库</span>
+            </button>
             <button type="button" class="nav-item" data-view="terminal" id="nav-terminal">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="M6 8l2.4 2-2.4 2M11 12h3"/></svg>
                 <span>终端</span>
@@ -347,6 +351,78 @@
                         </div>
                         <p class="note" id="web-editor-hint">保存前会先备份，写入后自动校验；校验不通过就写回原内容。</p>
                         <textarea class="web-editor-text mono" id="web-editor-text" spellcheck="false" placeholder="点「读取」载入文件内容"></textarea>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 数据库视图 -->
+        <section class="view view-db" id="view-db" aria-label="数据库" hidden>
+            <div class="web-bar">
+                <p class="note" id="db-mode">读取中…</p>
+                <div class="web-tools">
+                    <button type="button" class="btn btn-sm" id="db-refresh">刷新</button>
+                </div>
+            </div>
+            <div class="web-body">
+                <aside class="web-side" aria-label="实例列表">
+                    <div class="web-list" id="db-list"></div>
+                    <div class="web-list-empty" id="db-list-empty" hidden>
+                        <strong>没有发现数据库</strong>
+                        <span>在 <code>[daemon.dbstack.instances]</code> 里登记引擎与配置路径即可纳管。</span>
+                    </div>
+                </aside>
+                <div class="web-main">
+                    <header class="web-head">
+                        <div class="web-head-text">
+                            <div class="web-title-line">
+                                <span class="dot" id="db-dot" data-state="stopped"></span>
+                                <h2 id="db-name">未选择实例</h2>
+                                <span class="web-badges" id="db-badges"></span>
+                            </div>
+                            <p class="web-path mono" id="db-paths"></p>
+                        </div>
+                        <div class="web-actions">
+                            <button type="button" class="btn btn-sm" id="db-check" disabled>巡检</button>
+                            <button type="button" class="btn btn-sm" id="db-preview" disabled>看配置</button>
+                        </div>
+                    </header>
+
+                    <div class="web-report" id="db-report" hidden>
+                        <header class="web-report-head">
+                            <span id="db-report-title">巡检结果</span>
+                            <span class="web-report-meta mono" id="db-report-meta"></span>
+                            <button type="button" class="btn btn-sm btn-quiet" id="db-report-close">收起</button>
+                        </header>
+                        <ul class="db-findings" id="db-report-list"></ul>
+                    </div>
+
+                    <p class="web-note" id="db-warn" hidden></p>
+
+                    <div class="table-wrap table-wrap-plain db-settings">
+                        <table class="atable dbtable" id="dbtable">
+                            <thead>
+                                <tr>
+                                    <th class="dbt-key">参数</th>
+                                    <th class="dbt-value">值</th>
+                                    <th class="dbt-where">位置</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dtable-body"></tbody>
+                        </table>
+                        <div class="table-empty" id="db-settings-empty" hidden>
+                            <h3>没有读到关键参数</h3>
+                            <p>配置里没有本视图关注的参数，或配置文件读不到；先看上方的问题说明。</p>
+                        </div>
+                    </div>
+
+                    <div class="web-editor db-config" id="db-config" hidden>
+                        <div class="web-editor-bar">
+                            <span class="db-config-title mono" id="db-config-title">—</span>
+                            <button type="button" class="btn btn-sm btn-quiet" id="db-config-close">收起</button>
+                        </div>
+                        <p class="note" id="db-config-hint"></p>
+                        <pre class="web-editor-text mono db-config-text" id="db-config-path"></pre>
                     </div>
                 </div>
             </div>

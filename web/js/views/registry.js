@@ -17,6 +17,11 @@ export const VIEWS = {
         title: 'Web 服务',
         sub: 'nginx / OpenResty / Caddy 的实例、站点、校验与重载',
     },
+    db: {
+        dom: 'view-db',
+        title: '数据库',
+        sub: 'MySQL / MariaDB / PostgreSQL / Redis / SQLite 的实例、参数与巡检',
+    },
     audit: {
         dom: 'view-audit',
         title: '操作审计',

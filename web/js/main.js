@@ -27,6 +27,7 @@ import { initFsPicker } from './forms/fs.js';
 import { initPrompt } from './ui/prompt.js';
 import { initFiles, filesActivate, filesDeactivate, filesReset } from './views/files/index.js';
 import { initWebstack, webstackActivate, webstackReset } from './views/webstack.js';
+import { initDbstack, dbstackActivate, dbstackReset } from './views/dbstack.js';
 import { initProcessForm, openProcessForm } from './forms/process.js';
 
 /// 顶栏里只对进程视图有意义的控件。
@@ -37,6 +38,7 @@ const VIEW_HOOKS = {
     audit: { enter: () => auditActivate() },
     files: { enter: () => filesActivate(), leave: () => filesDeactivate() },
     web: { enter: () => webstackActivate() },
+    db: { enter: () => dbstackActivate() },
     terminal: { enter: () => terminalActivate(), leave: () => terminalDeactivate() },
 };
 
@@ -72,6 +74,7 @@ function boot() {
     initLogs();
     initFiles();
     initWebstack();
+    initDbstack();
     initAudit();
     initTerminal();
     initUpdate({ onRestarted: afterUpdateRestart });
@@ -145,6 +148,7 @@ async function switchNode(id) {
     closeDrawer();
     filesReset();
     webstackReset();
+    dbstackReset();
     setProcesses([]);
     setStatusFilter('all');
     setGroupFilter(null);

@@ -366,7 +366,10 @@ gugu-guard/
   `web/js/views/registry.js`, view lifecycles are attached in `VIEW_HOOKS` of `main.js`, and view-specific styles live
   in `web/css/views.css`.
 - **Tests**: unit tests sit next to the module under test (`#[cfg(test)] mod tests`); integration tests that need a
-  temp dir or a real config live in each crate's `tests/`, with shared fixtures in `tests/common/mod.rs`.
+  temp dir or a real config live in each crate's `tests/`, with shared fixtures in `tests/common/mod.rs`. A single test
+  file is split by resource domain: `crates/server/tests/api/` separates processes, logs, monitoring, admin, files and
+  groups, and `crates/core/src/tests/config/` separates parsing, validation, write-back, paths and nodes, with the
+  shared wiring kept in `support.rs` or `mod.rs` of the same directory.
 
 ## Configuration Reference
 

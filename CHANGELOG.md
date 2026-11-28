@@ -12,6 +12,7 @@
 - **CLI 分层** —— 响应体契约迁到 `client/types.rs`；`run_client` 的分支按域拆到 `client/commands.rs`（进程与运维）与 `client/update.rs`（检查、应用与等待重启），四个动作命令共用 `post_action`；重复的端口拼接函数合并为一个
 - **前端** —— 视图的 DOM 容器与侧栏文案合并到 `views/registry.js`，`main.js` 的视图生命周期改为注册表驱动，新增视图只改一处；`views/files.js` 按职责拆为 `files/{index,store,paths,browse,transfer,ops}.js`；新增 `css/views.css`，文件管理、Web 服务与终端三个视图的样式从 components / layout / panels 迁出
 - **工作区元数据** —— 三个 crate 的 `[package]` 继承 `license` 与 `rust-version`，`rust-version` 按代码实际使用的 API 定为 1.87；删除未使用的 `tokio-stream` 依赖
+- **测试文件按域拆分** —— `server/tests/api.rs` 拆为 `tests/api/` 下 support 与进程、日志、监控、管理、文件、分组六域，文件域再分浏览、归档、上传；`core/src/tests/config.rs` 拆为 `tests/config/` 下解析、校验、写回、路径、节点、未知键、端口七个文件。用例总数保持不变
 - **文档** —— README 与 README_EN 的项目结构段补齐文件管理、Web 服务器、更新、审计、资源硬限与 `views.css`；新增「开发约定」一节，写明依赖方向、错误出口、启动门槛、前端分层与测试组织
 
 ### Web 服务器管理（nginx / OpenResty / Caddy）

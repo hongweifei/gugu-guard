@@ -359,7 +359,7 @@ gugu-guard/
 - **错误出口**：`crates/server/src/api/error.rs` 是 `GuguError` 到 HTTP 状态码的唯一映射，handler 与各子模块统一走 `failure` / `finish`，不各自决定状态码。
 - **启动门槛**：终端、文件写、Web 服务器写三个开关共用 `crates/server/src/exposure.rs` 的判断与提示语，CLI 启动前按同一张表校验。
 - **前端分层**：`core → ui / views / panels / forms → main`。视图的 DOM 容器与侧栏文案只在 `web/js/views/registry.js` 登记，视图生命周期在 `main.js` 的 `VIEW_HOOKS` 挂接；视图级样式集中在 `web/css/views.css`。
-- **测试组织**：单元测试与被测模块同文件（`#[cfg(test)] mod tests`），需要临时目录或真实配置的集成测试放在各 crate 的 `tests/` 下，共享夹具放 `tests/common/mod.rs`。
+- **测试组织**：单元测试与被测模块同文件（`#[cfg(test)] mod tests`），需要临时目录或真实配置的集成测试放在各 crate 的 `tests/` 下，共享夹具放 `tests/common/mod.rs`。单个测试文件按资源域分文件：`crates/server/tests/api/` 下按进程、日志、监控、管理、文件、分组分域，`crates/core/src/tests/config/` 下按解析、校验、写回、路径、节点分文件，域内共享的装配放在同目录的 `support.rs` 或 `mod.rs`。
 
 ## 配置参考
 

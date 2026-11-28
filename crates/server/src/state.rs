@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use gugu_core::audit::AuditStore;
 use gugu_core::config::NodeConfig;
+use gugu_core::dbstack::{DbStack, DbStackConfig};
 use gugu_core::fs::Scope;
 use gugu_core::manager::SharedManager;
 use gugu_core::update::UpdateService;
@@ -38,6 +39,8 @@ pub struct AppState {
     pub updates: Option<Arc<UpdateService>>,
     /// 纳管的 nginx / OpenResty / Caddy 实例。
     pub webstack: Arc<WebStack>,
+    /// 纳管的数据库实例：巡检、查询、备份与配置。
+    pub dbstack: Arc<DbStack>,
 }
 
 impl AppState {
@@ -57,6 +60,7 @@ impl AppState {
             shutdown_tx: None,
             updates: None,
             webstack: Arc::new(WebStack::new(&WebStackConfig::default())),
+            dbstack: Arc::new(DbStack::new(&DbStackConfig::default())),
         }
     }
 
@@ -145,6 +149,13 @@ impl AppState {
     #[must_use]
     pub fn with_webstack(mut self, settings: &WebStackConfig) -> Self {
         self.webstack = Arc::new(WebStack::new(settings));
+        self
+    }
+
+    /// 按配置构建数据库实例表；实例问题只记录，不阻止启动。
+    #[must_use]
+    pub fn with_dbstack(mut self, settings: &DbStackConfig) -> Self {
+        self.dbstack = Arc::new(DbStack::new(settings));
         self
     }
 }

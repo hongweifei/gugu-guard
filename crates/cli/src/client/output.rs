@@ -626,3 +626,150 @@ pub(crate) fn print_web_check(report: &gugu_core::webstack::CheckReport) {
         println!("{}", report.output);
     }
 }
+
+// ── 数据库 ─────────────────────────────────────────────
+
+/// 实例列表：一眼看清哪个在跑、监听什么、配置文件在哪。
+pub(crate) fn print_db_instances(instances: &[gugu_core::dbstack::InstanceView], write: bool) {
+    let mode = if write { "可写" } else { "只读" };
+    println!("纳管 {} 个数据库实例（{mode}）", instances.len());
+    if instances.is_empty() {
+        println!(
+            "没有发现实例：在 gugu.toml 的 [[daemon.dbstack.instances]] 里登记 kind 与 config"
+        );
+        return;
+    }
+    let mut table = new_table(vec!["实例", "引擎", "版本", "状态", "端口", "连接", "配置"]);
+    for item in instances {
+        table.add_row(vec![
+            Cell::new(&item.name),
+            Cell::new(&item.engine),
+            Cell::new(item.version.as_deref().unwrap_or("-")),
+            Cell::new(db_status(item)),
+            Cell::new(db_endpoint(item)),
+            Cell::new(item.connections),
+            Cell::new(item.config.as_deref().unwrap_or("-")),
+        ]);
+    }
+    println!("{table}");
+    for item in instances {
+        if let Some(problem) = &item.problem {
+            println!("{}：{problem}", item.name);
+        } else if let Some(error) = &item.config_error {
+            println!("{}：{error}", item.name);
+        }
+    }
+}
+
+/// 实例详情：先给端点与运行状态，再列关键参数与巡检结论。
+pub(crate) fn print_db_detail(detail: &gugu_core::dbstack::InstanceDetail) {
+    let view = &detail.view;
+    println!(
+        "{}（{} {}）",
+        view.name,
+        view.engine,
+        view.version.as_deref().unwrap_or("版本未知")
+    );
+    println!("  配置: {}", view.config.as_deref().unwrap_or("-"));
+    println!("  二进制: {}", view.binary.as_deref().unwrap_or("-"));
+    if let Some(datadir) = &view.datadir {
+        println!("  数据目录: {datadir}");
+    }
+    println!("  端点: {}", db_endpoint(view));
+    if let Some(process) = &view.process {
+        println!("  受管进程: {process}");
+    }
+    println!("  状态: {}", db_status(view));
+    if let Some(problem) = &view.problem {
+        println!("  问题: {problem}");
+    }
+    if let Some(error) = &view.config_error {
+        println!("  配置错误: {error}");
+    }
+
+    if detail.settings.is_empty() {
+        println!();
+        println!("（没有读到可展示的参数）");
+    } else {
+        println!();
+        let mut table = new_table(vec!["参数", "值", "位置"]);
+        for setting in &detail.settings {
+            let place = match (&setting.section, setting.line) {
+                (Some(section), line) if line > 0 => format!("[{section}] 第 {line} 行"),
+                (None, line) if line > 0 => format!("第 {line} 行"),
+                (Some(section), _) => format!("[{section}]"),
+                (None, _) => "文件头".to_string(),
+            };
+            table.add_row(vec![
+                Cell::new(&setting.key),
+                Cell::new(&setting.value),
+                Cell::new(place),
+            ]);
+        }
+        println!("{table}");
+    }
+
+    println!();
+    print_db_findings(&detail.findings);
+}
+
+/// 巡检结论：通过与否、耗时与逐条问题。
+pub(crate) fn print_db_check(report: &gugu_core::dbstack::CheckReport) {
+    println!(
+        "{}：{}（{} ms）",
+        if report.ok { "通过" } else { "未通过" },
+        report.engine,
+        report.elapsed_ms
+    );
+    print_db_findings(&report.findings);
+}
+
+fn print_db_findings(findings: &[gugu_core::dbstack::Finding]) {
+    if findings.is_empty() {
+        println!("（没有发现问题）");
+        return;
+    }
+    for finding in findings {
+        let level = match finding.level {
+            gugu_core::dbstack::Level::Info => "提示",
+            gugu_core::dbstack::Level::Warn => "警告",
+            gugu_core::dbstack::Level::Error => "错误",
+        };
+        match finding.line {
+            Some(line) => println!(
+                "[{level}] 第 {line} 行 {}：{}",
+                finding.code, finding.message
+            ),
+            None => println!("[{level}] {}：{}", finding.code, finding.message),
+        }
+    }
+}
+
+/// SQLite 没有服务端进程，状态按库文件是否可读表达。
+fn db_status(view: &gugu_core::dbstack::InstanceView) -> String {
+    if view.problem.is_some() {
+        return "不可用".to_string();
+    }
+    if view.engine == "sqlite" {
+        return match &view.config_error {
+            Some(_) => "文件不可读".to_string(),
+            None => "库文件".to_string(),
+        };
+    }
+    if view.running {
+        return match view.pid {
+            Some(pid) => format!("运行中 · pid {pid}"),
+            None => "运行中".to_string(),
+        };
+    }
+    "已停止".to_string()
+}
+
+/// 端点：有端口给 `主机:端口`，只有套接字时给套接字路径。
+fn db_endpoint(view: &gugu_core::dbstack::InstanceView) -> String {
+    match (view.host.as_deref(), view.port) {
+        (Some(host), Some(port)) => format!("{host}:{port}"),
+        (None, Some(port)) => port.to_string(),
+        _ => view.socket.clone().unwrap_or_else(|| "-".to_string()),
+    }
+}

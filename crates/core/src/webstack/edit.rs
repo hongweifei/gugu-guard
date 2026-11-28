@@ -13,9 +13,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::config::path_to_forward_slashes;
+use crate::exec;
 use crate::GuguError;
 
-use super::{run, CheckReport, ConfigFile, ConfigSaved, Instance, WebStack};
+use super::{CheckReport, ConfigFile, ConfigSaved, Instance, WebStack};
 
 /// 校验的时限：大配置在慢盘上也就几百毫秒，给足余量。
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
@@ -51,7 +52,7 @@ impl WebStack {
         }
         let args = reload_args(instance);
         let command = command_line(&instance.binary, &args);
-        let exec = run::exec_in(
+        let exec = exec::exec_in(
             &instance.binary,
             &args,
             RELOAD_TIMEOUT,
@@ -175,7 +176,7 @@ impl WebStack {
         }
         let args = check_args(instance);
         let command = command_line(&instance.binary, &args);
-        let exec = run::exec_in(
+        let exec = exec::exec_in(
             &instance.binary,
             &args,
             CHECK_TIMEOUT,

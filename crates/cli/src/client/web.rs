@@ -60,7 +60,7 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &WebAction) -> Result<
 
         WebAction::Test { name } => {
             let report: CheckReport =
-                get_json_post(api, &format!("{}/test", item_path(name))).await?;
+                super::post_json(api, &format!("{}/test", item_path(name))).await?;
             super::output::print_web_check(&report);
             if !report.ok {
                 anyhow::bail!("{name} 的配置没有通过校验");
@@ -69,7 +69,7 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &WebAction) -> Result<
 
         WebAction::Reload { name } => {
             let report: CheckReport =
-                get_json_post(api, &format!("{}/reload", item_path(name))).await?;
+                super::post_json(api, &format!("{}/reload", item_path(name))).await?;
             super::output::print_web_check(&report);
             println!("{name} 已重新加载配置");
         }
@@ -118,20 +118,6 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &WebAction) -> Result<
 
 fn item_path(name: &str) -> String {
     format!("/api/v1/webstack/{}", encode_path_segment(name))
-}
-
-/// POST 一个不读请求体的动作，并把 JSON 结果解出来。
-async fn get_json_post<T: serde::de::DeserializeOwned>(
-    api: &ApiHelper<'_>,
-    path: &str,
-) -> Result<T> {
-    let resp = api.post(path).send().await.context("无法连接到守护进程")?;
-    let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(super::api_error(status, &text));
-    }
-    serde_json::from_str(&text).with_context(|| format!("解析 {path} 的响应失败"))
 }
 
 /// 保存内容来源：`--file` 指到本地文件，缺省从标准输入读。

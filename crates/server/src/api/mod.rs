@@ -5,6 +5,7 @@
 mod audit;
 mod auth;
 mod daemon;
+mod dbstack;
 mod error;
 pub mod fs;
 mod groups;
@@ -94,4 +95,5 @@ pub fn routes() -> Router<AppState> {
         .merge(fs::routes())
         .merge(update::routes())
         .merge(webstack::routes())
+        .merge(dbstack::routes())
 }

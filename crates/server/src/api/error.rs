@@ -37,9 +37,10 @@ pub(crate) fn finish(result: Result<()>, message: &str) -> Response {
 /// 变体到状态码的唯一对应表。
 fn status_of(error: &GuguError) -> StatusCode {
     use GuguError::{
-        AlreadyRunning, BadRequest, ConfigError, ConfigInvalid, CyclicDependency, Internal,
-        InvalidPath, Io, NotFound, NotRunning, PathDenied, PathRefused, ProcessNotFound, ReadOnly,
-        StartFailed, Unauthorized, WebFailed, WebPathDenied, WebReadOnly,
+        AlreadyRunning, BadRequest, ConfigError, ConfigInvalid, CyclicDependency, DbFailed,
+        DbPathDenied, DbReadOnly, Internal, InvalidPath, Io, NotFound, NotRunning, PathDenied,
+        PathRefused, ProcessNotFound, ReadOnly, StartFailed, Unauthorized, WebFailed,
+        WebPathDenied, WebReadOnly,
     };
 
     match error {
@@ -47,11 +48,10 @@ fn status_of(error: &GuguError) -> StatusCode {
         AlreadyRunning(_) | NotRunning(_) | StartFailed(..) | ConfigError(_) | InvalidPath(_)
         | CyclicDependency(_) | BadRequest(_) => StatusCode::BAD_REQUEST,
         Unauthorized => StatusCode::UNAUTHORIZED,
-        ReadOnly | PathDenied(_) | PathRefused(_) | WebReadOnly | WebPathDenied(_) => {
-            StatusCode::FORBIDDEN
-        }
+        ReadOnly | PathDenied(_) | PathRefused(_) | WebReadOnly | WebPathDenied(_) | DbReadOnly
+        | DbPathDenied(_) => StatusCode::FORBIDDEN,
         ConfigInvalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        Internal(_) | Io(_) | WebFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        Internal(_) | Io(_) | WebFailed(_) | DbFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -119,6 +119,15 @@ mod tests {
             ),
             (
                 GuguError::WebFailed("nginx -t 失败".into()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (GuguError::DbReadOnly, StatusCode::FORBIDDEN),
+            (
+                GuguError::DbPathDenied("/etc".into()),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                GuguError::DbFailed("mysqldump 失败".into()),
                 StatusCode::INTERNAL_SERVER_ERROR,
             ),
         ];

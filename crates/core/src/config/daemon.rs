@@ -43,6 +43,9 @@ pub struct DaemonConfig {
     /// 纳管的 nginx / OpenResty / Caddy 实例：配置校验、重载与站点查看。
     #[serde(default)]
     pub webstack: crate::webstack::WebStackConfig,
+    /// 纳管的数据库实例：巡检、查询、备份与配置。
+    #[serde(default)]
+    pub dbstack: crate::dbstack::DbStackConfig,
     /// 自更新：来源、频率与自动安装策略。
     #[serde(default)]
     pub update: UpdateConfig,

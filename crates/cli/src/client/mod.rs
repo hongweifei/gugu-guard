@@ -6,6 +6,7 @@
 //! [`fs`] 文件管理、[`web`] Web 服务器。
 
 mod commands;
+mod db;
 mod fs;
 mod output;
 mod types;
@@ -161,6 +162,8 @@ pub(crate) async fn run_client(
 
         Commands::Web { action } => web::dispatch(&api, action).await?,
 
+        Commands::Db { action } => db::dispatch(&api, action).await?,
+
         // main 只把客户端命令交给这里；本地命令在 main 里就地处理。
         Commands::Run
         | Commands::Install { .. }
@@ -187,6 +190,17 @@ async fn post_action(api: &ApiHelper<'_>, path: &str) -> Result<()> {
 /// （代理到从节点时这里会显示「节点 web1 不可达」这类原因，而不是解析失败）。
 async fn get_json<T: serde::de::DeserializeOwned>(api: &ApiHelper<'_>, path: &str) -> Result<T> {
     let resp = api.get(path).send().await.context("无法连接到守护进程")?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(api_error(status, &text));
+    }
+    serde_json::from_str(&text).with_context(|| format!("解析 {path} 的响应失败"))
+}
+
+/// POST 一个不读请求体的动作，并把 JSON 结果解出来；失败走同一套错误口径。
+async fn post_json<T: serde::de::DeserializeOwned>(api: &ApiHelper<'_>, path: &str) -> Result<T> {
+    let resp = api.post(path).send().await.context("无法连接到守护进程")?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {

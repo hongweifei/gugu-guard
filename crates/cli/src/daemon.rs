@@ -352,6 +352,37 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
             }
         );
     }
+    // 数据库实例的路径与 webstack 同一套基准：相对路径相对配置文件所在目录。
+    let mut dbstack = config.daemon.dbstack.clone();
+    for instance in &mut dbstack.instances {
+        instance.binary = instance
+            .binary
+            .as_ref()
+            .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+        instance.config = instance
+            .config
+            .as_ref()
+            .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+        instance.datadir = instance
+            .datadir
+            .as_ref()
+            .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+    }
+    dbstack.backup_dir = dbstack
+        .backup_dir
+        .as_ref()
+        .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+    if !dbstack.instances.is_empty() {
+        tracing::info!(
+            "数据库纳管: {} 个实例（{}）",
+            dbstack.instances.len(),
+            if dbstack.write {
+                "可执行写操作"
+            } else {
+                "只读（daemon.dbstack.write 未开启）"
+            }
+        );
+    }
     // 自更新服务与守护进程共用停止通道：安装完成后由它请求优雅停止，替身进程接管替换。
     let updates = std::sync::Arc::new(gugu_core::update::UpdateService::new(
         config.daemon.update.clone(),
@@ -372,6 +403,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .with_terminal(config.daemon.web.terminal, Some(config_dir))
         .with_fs(fs_roots, config.daemon.web.fs_write)
         .with_webstack(&webstack)
+        .with_dbstack(&dbstack)
         .with_nodes(&config.nodes, config.local_node_name())
         .map_err(anyhow::Error::msg)?
         .with_shutdown(Some(api_shutdown_tx))

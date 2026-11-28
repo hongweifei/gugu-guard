@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use crate::sockets;
 
-use super::{run, Engine, Instance};
+use crate::exec;
+
+use super::{Engine, Instance};
 
 /// 版本探测的时限：nginx -v 与 caddy version 都是毫秒级，给足余量但不无限等。
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -102,7 +104,7 @@ fn candidates() -> Vec<(Engine, PathBuf, PathBuf)> {
     }
     // PATH 里的同名程序：配置按安装惯例放在二进制旁边的 conf/ 或同级。
     for (engine, program) in [(Engine::Nginx, "nginx"), (Engine::Caddy, "caddy")] {
-        let Some(binary) = find_in_path(program) else {
+        let Some(binary) = exec::find_in_path(program) else {
             continue;
         };
         let dir = binary.parent().unwrap_or(Path::new("."));
@@ -145,31 +147,13 @@ fn unique_name(found: &[Instance], base: &str) -> String {
     unreachable!("序号递增必然能找到空位")
 }
 
-/// 在 PATH 里找可执行文件；Windows 补 `.exe` 后缀。
-fn find_in_path(program: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        let direct = dir.join(program);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        if cfg!(windows) {
-            let exe = dir.join(format!("{program}.exe"));
-            if exe.is_file() {
-                return Some(exe);
-            }
-        }
-    }
-    None
-}
-
 /// 读版本号：nginx 与 OpenResty 用 `-v`（输出在 stderr），Caddy 用 `version`。
 #[must_use]
 pub fn version(instance: &Instance) -> Option<String> {
     let exec = if instance.engine.is_nginx_family() {
-        run::exec(&instance.binary, ["-v"], VERSION_TIMEOUT)
+        exec::exec(&instance.binary, ["-v"], VERSION_TIMEOUT)
     } else {
-        run::exec(&instance.binary, ["version"], VERSION_TIMEOUT)
+        exec::exec(&instance.binary, ["version"], VERSION_TIMEOUT)
     }
     .ok()?;
     if !exec.succeeded() {

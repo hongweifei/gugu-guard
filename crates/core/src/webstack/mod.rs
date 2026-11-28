@@ -5,7 +5,8 @@
 //! - [`nginx`]：nginx 指令树（include 展开，保留来源文件与行号）与 server 块抽取
 //! - [`caddy`]：Caddyfile 站点块解析
 //! - [`edit`]：配置读取、备份、写入与校验失败回滚
-//! - [`run`]：直接执行外部命令，不经 shell，带超时与输出截断
+//!
+//! 命令执行走 [`crate::exec`]，与数据库管理共用同一套超时与输出截断。
 //!
 //! 启动与停止不在这里，那些交给进程管理。改配置与重载由 `daemon.webstack.write`
 //! 统一开关：关闭时仍可列出实例、查看站点与校验配置。
@@ -14,7 +15,6 @@ mod caddy;
 mod edit;
 pub mod nginx;
 mod probe;
-mod run;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

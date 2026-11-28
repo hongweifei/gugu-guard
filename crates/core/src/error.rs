@@ -42,6 +42,15 @@ pub enum GuguError {
     /// 校验或重载失败：正文是工具原话，便于直接贴进工单。
     #[error("{0}")]
     WebFailed(String),
+    /// 数据库管理处于只读模式：写配置、恢复备份与写语句都被拒。
+    #[error("数据库管理处于只读模式：在 gugu.toml 里把 daemon.dbstack.write 设为 true 才能改配置、恢复备份或执行写语句")]
+    DbReadOnly,
+    /// 目标文件落在实例配置目录或备份目录之外。
+    #[error("路径不在数据库实例的允许范围内: {0}")]
+    DbPathDenied(String),
+    /// 客户端命令或备份流程失败：正文是工具原话。
+    #[error("{0}")]
+    DbFailed(String),
     /// 配置语法或内容不合法：写入后校验失败也走这里。
     #[error("{0}")]
     ConfigInvalid(String),

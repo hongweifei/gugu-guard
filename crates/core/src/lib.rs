@@ -1,7 +1,9 @@
 pub mod audit;
 pub mod cgroup;
 pub mod config;
+pub mod dbstack;
 pub mod error;
+pub mod exec;
 pub mod fs;
 pub mod health;
 pub mod history;

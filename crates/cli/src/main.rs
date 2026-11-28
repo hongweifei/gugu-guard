@@ -227,6 +227,12 @@ enum Commands {
         action: WebAction,
     },
 
+    #[command(about = "数据库：MySQL / MariaDB / PostgreSQL / Redis / SQLite 的巡检与配置")]
+    Db {
+        #[command(subcommand)]
+        action: DbAction,
+    },
+
     /// 内部：等旧进程退出后换入新二进制并重启（由更新流程拉起）
     #[command(name = "__apply-update", hide = true)]
     ApplyUpdate {
@@ -445,6 +451,41 @@ enum WebAction {
     },
 }
 
+/// `gugu db` 的子命令：实例名字与 `daemon.dbstack.instances` 里的 name 一致。
+#[derive(Subcommand)]
+enum DbAction {
+    #[command(about = "列出纳管的数据库实例与运行状态")]
+    List {
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "查看实例详情：关键参数与巡检结论")]
+    Status {
+        name: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "巡检配置与库文件，不连库、不改动任何文件")]
+    Check {
+        name: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "打印配置文件内容，口令值会被遮盖")]
+    Config {
+        name: String,
+        /// 配置文件路径；相对路径以实例主配置目录为基准
+        #[arg(long)]
+        path: Option<String>,
+    },
+}
+
 #[derive(Subcommand)]
 enum DaemonAction {
     #[command(about = "后台启动守护进程（分离运行，日志进文件）")]
@@ -513,6 +554,7 @@ async fn main() -> Result<()> {
         | Commands::Update { .. }
         | Commands::Fs { .. }
         | Commands::Web { .. }
+        | Commands::Db { .. }
         | Commands::Reload) => {
             let server_url = client::get_server_url(&config_path, cli.server.as_deref())?;
             let api_key = client::get_api_key(&config_path, cli.api_key.as_deref())?;

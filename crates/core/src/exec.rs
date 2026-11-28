@@ -1,7 +1,10 @@
-//! 直接执行外部命令：不经 shell，带超时与输出截断。
+//! 直接执行外部命令：不经 shell，带超时、输出截断与可选环境变量。
 //!
-//! nginx 与 caddy 的校验输出都走管道时容易把子进程堵在写满的 64 KiB 缓冲里，
+//! 命令输出走管道时，子进程容易堵在写满的 64 KiB 缓冲里（nginx 校验、数据库导出都会），
 //! 所以这里把标准输出与标准错误一起重定向到临时文件，等进程退出后再读回一段。
+//!
+//! 环境变量用于传递凭据：数据库客户端从 `MYSQL_PWD` / `PGPASSWORD` 读密码，
+//! 口令因此只存在于本次调用的进程环境里，不落配置、不进命令行参数。
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -31,6 +34,25 @@ impl Exec {
     }
 }
 
+/// 在 PATH 里找可执行文件；Windows 补 `.exe` 后缀。
+#[must_use]
+pub fn find_in_path(program: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let direct = dir.join(program);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if cfg!(windows) {
+            let exe = dir.join(format!("{program}.exe"));
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    None
+}
+
 /// 执行命令并等待结束。
 ///
 /// # Errors
@@ -40,7 +62,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    run(binary, args, timeout, None)
+    run(binary, args, timeout, None, &[])
 }
 
 /// 在指定目录里执行。nginx 的相对路径（`temp/`、`logs/`）按 prefix 解析，
@@ -53,10 +75,34 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    run(binary, args, timeout, Some(cwd))
+    run(binary, args, timeout, Some(cwd), &[])
 }
 
-fn run<I, S>(binary: &Path, args: I, timeout: Duration, cwd: Option<&Path>) -> Result<Exec, String>
+/// 带工作目录与环境变量执行：数据库客户端用这个形态传口令。
+///
+/// # Errors
+/// 同 [`exec`]。
+pub fn exec_with<I, S>(
+    binary: &Path,
+    args: I,
+    timeout: Duration,
+    cwd: Option<&Path>,
+    envs: &[(&str, &str)],
+) -> Result<Exec, String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    run(binary, args, timeout, cwd, envs)
+}
+
+fn run<I, S>(
+    binary: &Path,
+    args: I,
+    timeout: Duration,
+    cwd: Option<&Path>,
+    envs: &[(&str, &str)],
+) -> Result<Exec, String>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
@@ -77,6 +123,9 @@ where
         .stderr(Stdio::from(sink));
     if let Some(dir) = cwd {
         command.current_dir(dir);
+    }
+    for (key, value) in envs {
+        command.env(key, value);
     }
     let spawned = command.spawn();
 
@@ -133,7 +182,7 @@ fn temp_path() -> std::path::PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
         .unwrap_or_default();
-    std::env::temp_dir().join(format!(".gugu-web-{}-{nanos}.log", std::process::id()))
+    std::env::temp_dir().join(format!(".gugu-exec-{}-{nanos}.log", std::process::id()))
 }
 
 /// 读回输出：UTF-8 损坏时按有损转换处理，超长截断并注明。
@@ -187,7 +236,7 @@ mod tests {
 
     #[test]
     fn the_working_directory_is_honoured() {
-        let dir = std::env::temp_dir().join(format!("gugu-web-cwd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gugu-exec-cwd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("建临时目录");
         // Windows 用 `cd` 打印当前目录，Unix 用 `pwd`。
         #[cfg(windows)]
@@ -200,6 +249,34 @@ mod tests {
         let printed = std::fs::canonicalize(exec.text.trim()).unwrap_or_default();
         assert_eq!(printed, canonical, "{}", exec.text);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn environment_variables_reach_the_child() {
+        let exec = exec_with(
+            Path::new("cmd"),
+            ["/C", "echo %GUGU_EXEC_PROBE%"],
+            Duration::from_secs(5),
+            None,
+            &[("GUGU_EXEC_PROBE", "carried")],
+        )
+        .expect("命令应能执行");
+        assert_eq!(exec.text.trim(), "carried");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn environment_variables_reach_the_child() {
+        let exec = exec_with(
+            Path::new("sh"),
+            ["-c", "printf %s \"$GUGU_EXEC_PROBE\""],
+            Duration::from_secs(5),
+            None,
+            &[("GUGU_EXEC_PROBE", "carried")],
+        )
+        .expect("命令应能执行");
+        assert_eq!(exec.text.trim(), "carried");
     }
 
     #[test]

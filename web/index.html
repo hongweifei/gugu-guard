@@ -134,21 +134,6 @@
             <div class="filters">
                 <select id="audit-action" class="control" aria-label="操作类型">
                     <option value="">全部操作</option>
-                    <option value="process.create">添加进程</option>
-                    <option value="process.update">更新进程</option>
-                    <option value="process.delete">删除进程</option>
-                    <option value="process.start">启动进程</option>
-                    <option value="process.stop">停止进程</option>
-                    <option value="process.restart">重启进程</option>
-                    <option value="process.health">健康检查</option>
-                    <option value="logs.clear">清空日志</option>
-                    <option value="group.start">启动分组</option>
-                    <option value="group.stop">停止分组</option>
-                    <option value="group.restart">重启分组</option>
-                    <option value="config.reload">重新加载配置</option>
-                    <option value="daemon.shutdown">停止守护进程</option>
-                    <option value="terminal.open">打开终端</option>
-                    <option value="terminal.close">关闭终端</option>
                 </select>
                 <select id="audit-range" class="control" aria-label="时间范围">
                     <option value="60">最近 60 分钟</option>
@@ -543,7 +528,6 @@
     </div>
 </aside>
 
-<!-- ── 表单对话框：添加 / 编辑进程 ───────────────────────────── -->
 <!-- ── 版本与更新 ─────────────────────────────────────────── -->
 <div class="modal-layer" id="update-layer" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="upd-title">
@@ -602,6 +586,7 @@
     </div>
 </div>
 
+<!-- ── 表单对话框：添加 / 编辑进程 ───────────────────────────── -->
 <div class="modal-layer" id="form-layer" aria-hidden="true">
     <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="form-title">
         <header class="modal-head">

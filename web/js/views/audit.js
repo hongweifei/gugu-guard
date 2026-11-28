@@ -13,6 +13,20 @@ export function initAudit() {
     $('audit-failed').addEventListener('change', reload);
     $('audit-search').addEventListener('input', debounce(reload, 300));
     $('btn-audit-refresh').addEventListener('click', reload);
+    loadActions();
+}
+
+/// 动作清单来自服务端的分类表，界面不再自己维护一份。
+async function loadActions() {
+    const select = $('audit-action');
+    try {
+        const data = await api('GET', '/audit/actions');
+        for (const action of data?.actions || []) {
+            select.append(new Option(action.label, action.code));
+        }
+    } catch {
+        // 取不到清单时仍可按时间、关键字与结果筛选，不打断页面。
+    }
 }
 
 /// 切换到审计视图时调用：每次进入都按当前筛选重新拉取。
@@ -58,7 +72,7 @@ function render(data) {
     if (!entries.length) {
         table.hidden = true;
         empty.hidden = false;
-        empty.innerHTML = '<h3>暂无操作记录</h3><p>只有改变状态的写操作（启停、增删改、重载、停止守护）才会记入审计</p>';
+        empty.innerHTML = '<h3>暂无操作记录</h3><p>只有改变状态的写操作（启停、增删改、重载、上传与数据库操作）才会记入审计</p>';
         return;
     }
 

@@ -175,6 +175,16 @@
     contain: strict;
 }
 
+/* 空态落在滚动容器里，和日志行保持同样的左右边距 */
+.log-body > .chart-empty {
+    margin: 12px 0;
+}
+
+/* 虚拟滚动的上下占位：高度由渲染时的可视区计算，只通过变量传入 */
+.log-pad {
+    height: var(--log-pad, 0);
+}
+
 .log-line {
     display: flex;
     align-items: center;
@@ -228,7 +238,7 @@
 .log-level.info { color: var(--info); background: var(--info-soft); }
 .log-level.warn { color: var(--warn); background: var(--warn-soft); }
 .log-level.error { color: var(--bad); background: var(--bad-soft); }
-.log-level.fatal { color: #1a0706; background: var(--bad); }
+.log-level.fatal { color: var(--on-bad); background: var(--bad); }
 
 .log-msg {
     flex: 1 1 auto;

@@ -8,9 +8,13 @@
     --bg-raised: #111722;
     --bg-hover: #172033;
     --bg-active: #1d283c;
+    /* 遮罩层：登录页的径向底色，从顶部亮到边缘暗 */
+    --veil-top: #131c2c;
+    --veil-bottom: #070a10;
 
     --line: #1c2637;
     --line-strong: #2a3a54;
+    --scroll-hover: #3a4d6b;
 
     --fg: #e6ecf6;
     --fg-2: #9aa9c0;
@@ -20,6 +24,9 @@
     --accent-hover: #6da2ff;
     --accent-soft: rgba(76, 141, 255, .14);
     --accent-line: rgba(76, 141, 255, .35);
+    /* 落在强调色与危险色上的文字，用同色系的深色保证对比度 */
+    --on-accent: #08111f;
+    --on-bad: #1a0706;
 
     --ok: #37c07a;
     --ok-soft: rgba(55, 192, 122, .13);
@@ -27,6 +34,7 @@
     --warn-soft: rgba(224, 163, 62, .13);
     --bad: #f0655d;
     --bad-soft: rgba(240, 101, 93, .13);
+    --bad-hover: #ff8b84;
     --info: #49b6e8;
     --info-soft: rgba(73, 182, 232, .13);
     --violet: #a78bfa;
@@ -131,7 +139,7 @@ code,
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #3a4d6b;
+    background: var(--scroll-hover);
     background-clip: content-box;
 }
 

@@ -665,7 +665,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: radial-gradient(90% 70% at 50% 0%, #131c2c 0%, #070a10 70%);
+    background: radial-gradient(90% 70% at 50% 0%, var(--veil-top) 0%, var(--veil-bottom) 70%);
     opacity: 0;
     visibility: hidden;
     transition: opacity .2s var(--ease), visibility .2s var(--ease);

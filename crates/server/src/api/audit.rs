@@ -1,4 +1,4 @@
-//! 审计查询：按条件读取操作审计记录（新的在前）。
+//! 审计查询：按条件读取操作审计记录（新的在前），并给出可筛选的动作清单。
 
 use axum::extract::{Query, State};
 use axum::Json;
@@ -6,6 +6,7 @@ use chrono::{Duration, Utc};
 use gugu_core::audit::{AuditEntry, AuditFilter, RETENTION_DAYS};
 use serde::{Deserialize, Serialize};
 
+use crate::audit::action_catalog;
 use crate::state::AppState;
 
 #[derive(Debug, Default, Deserialize)]
@@ -57,5 +58,26 @@ pub(super) async fn list_audit(
         entries,
         retention_days: RETENTION_DAYS,
         file,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ActionItem {
+    pub code: &'static str,
+    pub label: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ActionsResponse {
+    pub actions: Vec<ActionItem>,
+}
+
+/// 可筛选的动作清单：与中间件的分类表同源，界面下拉直接读它。
+pub(super) async fn list_actions() -> Json<ActionsResponse> {
+    Json(ActionsResponse {
+        actions: action_catalog()
+            .into_iter()
+            .map(|(code, label)| ActionItem { code, label })
+            .collect(),
     })
 }

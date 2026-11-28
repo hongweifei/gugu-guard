@@ -23,7 +23,7 @@ export const VIEWS = {
         order: 2,
         dom: 'view-audit',
         title: '操作审计',
-        sub: '谁在何时对哪个进程做了什么，写操作才记录',
+        sub: '谁在何时对哪个对象做了什么，写操作才记录',
         tools: [],
         icon: '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm-.5 9A1.5 1.5 0 017 9.5h.01a1.5 1.5 0 010 3H7a1.5 1.5 0 01-1.5-1.5zM11 9a1 1 0 100 2h3a1 1 0 100-2h-3zm-4.5 4a1.5 1.5 0 000 3h.01a1.5 1.5 0 000-3H6.5zM11 13a1 1 0 100 2h3a1 1 0 100-2h-3z"/></svg>',
         enter: auditActivate,

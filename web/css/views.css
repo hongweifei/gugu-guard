@@ -295,7 +295,7 @@
 }
 
 .btn-quiet.btn-danger-text:hover {
-    color: #ff8b84;
+    color: var(--bad-hover);
     background: var(--bad-soft);
 }
 
@@ -487,7 +487,8 @@
 }
 
 /* ── Web 服务与数据库视图 ───────────────────────────────
-   两者同构：左侧实例列表，右侧详情；共用 web-* 结构类。 */
+   两者同构：左侧实例列表，右侧详情。结构类 master-* 由 views/master.js 生成，
+   两边共用；web-sites 以下是 Web 视图专有的站点表，db-* 是数据库视图专有的面板。 */
 .view-web,
 .view-db {
     display: flex;
@@ -722,6 +723,7 @@
     white-space: pre-wrap;
 }
 
+/* 站点表：Web 视图专有 */
 .web-sites {
     flex: 1;
     min-height: 180px;

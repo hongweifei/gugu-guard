@@ -92,6 +92,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/reload", post(daemon::reload_config))
         .route("/api/v1/shutdown", post(daemon::shutdown))
         .route("/api/v1/audit", get(audit::list_audit))
+        .route("/api/v1/audit/actions", get(audit::list_actions))
         .merge(fs::routes())
         .merge(update::routes())
         .merge(webstack::routes())

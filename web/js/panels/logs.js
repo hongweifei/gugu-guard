@@ -203,7 +203,7 @@ function render() {
         const reason = entries.length
             ? '没有匹配的日志'
             : (mode === 'file' ? '历史文件里没有命中' : '暂无日志输出');
-        body.innerHTML = `<div class="chart-empty" style="margin:12px">${reason}</div>`;
+        body.innerHTML = `<div class="chart-empty">${reason}</div>`;
         return;
     }
 
@@ -218,7 +218,8 @@ function render() {
 
     const parts = [];
     for (let i = start; i < end; i += 1) parts.push(lineHtml(list[i]));
-    body.innerHTML = `<div style="height:${topPad}px"></div>${parts.join('')}<div style="height:${bottomPad}px"></div>`;
+    body.innerHTML = `<div class="log-pad" style="--log-pad:${topPad}px"></div>${parts.join('')}`
+        + `<div class="log-pad" style="--log-pad:${bottomPad}px"></div>`;
 }
 
 function lineHtml(entry) {

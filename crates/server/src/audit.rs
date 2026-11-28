@@ -31,6 +31,303 @@ struct Action {
     target: Option<String>,
 }
 
+/// 未命中具名规则的写操作统一记成这一条。
+pub const FALLBACK_CODE: &str = "http.write";
+pub const FALLBACK_LABEL: &str = "写操作";
+
+/// 路径里的一段：字面量，或实例名、进程名这类任意值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seg {
+    Lit(&'static str),
+    Any,
+}
+
+/// 一条动作规则：方法 + 去掉 `/api/v1` 之后的路径模式 + 动作码与中文名。
+///
+/// 规则表同时是分类依据与界面下拉的数据源，新增写接口只加一行。
+pub struct ActionRoute {
+    pub method: &'static str,
+    pub segments: &'static [Seg],
+    pub code: &'static str,
+    pub label: &'static str,
+}
+
+/// 写操作的动作清单。同一路径出现在多条规则里时，先匹配到的那条生效。
+pub const ACTION_ROUTES: &[ActionRoute] = &[
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("processes"), Seg::Any],
+        code: "process.create",
+        label: "添加进程",
+    },
+    ActionRoute {
+        method: "PUT",
+        segments: &[Seg::Lit("processes"), Seg::Any],
+        code: "process.update",
+        label: "更新进程",
+    },
+    ActionRoute {
+        method: "DELETE",
+        segments: &[Seg::Lit("processes"), Seg::Any],
+        code: "process.delete",
+        label: "删除进程",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("processes"), Seg::Any, Seg::Lit("start")],
+        code: "process.start",
+        label: "启动进程",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("processes"), Seg::Any, Seg::Lit("stop")],
+        code: "process.stop",
+        label: "停止进程",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("processes"), Seg::Any, Seg::Lit("restart")],
+        code: "process.restart",
+        label: "重启进程",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("processes"), Seg::Any, Seg::Lit("health")],
+        code: "process.health",
+        label: "健康检查",
+    },
+    ActionRoute {
+        method: "DELETE",
+        segments: &[Seg::Lit("processes"), Seg::Any, Seg::Lit("logs")],
+        code: "logs.clear",
+        label: "清空日志",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("groups"), Seg::Any, Seg::Lit("start")],
+        code: "group.start",
+        label: "启动分组",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("groups"), Seg::Any, Seg::Lit("stop")],
+        code: "group.stop",
+        label: "停止分组",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("groups"), Seg::Any, Seg::Lit("restart")],
+        code: "group.restart",
+        label: "重启分组",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("reload")],
+        code: "config.reload",
+        label: "重新加载配置",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("shutdown")],
+        code: "daemon.shutdown",
+        label: "停止守护进程",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("upload")],
+        code: "fs.upload",
+        label: "上传文件",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("upload"), Seg::Lit("session")],
+        code: "fs.upload.begin",
+        label: "开始分片上传",
+    },
+    ActionRoute {
+        method: "PUT",
+        segments: &[
+            Seg::Lit("fs"),
+            Seg::Lit("upload"),
+            Seg::Lit("session"),
+            Seg::Any,
+        ],
+        code: "fs.upload.chunk",
+        label: "上传分片",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[
+            Seg::Lit("fs"),
+            Seg::Lit("upload"),
+            Seg::Lit("session"),
+            Seg::Any,
+            Seg::Lit("finish"),
+        ],
+        code: "fs.upload",
+        label: "上传文件",
+    },
+    ActionRoute {
+        method: "DELETE",
+        segments: &[
+            Seg::Lit("fs"),
+            Seg::Lit("upload"),
+            Seg::Lit("session"),
+            Seg::Any,
+        ],
+        code: "fs.upload.abort",
+        label: "放弃上传",
+    },
+    ActionRoute {
+        method: "PUT",
+        segments: &[Seg::Lit("fs"), Seg::Lit("write")],
+        code: "fs.write",
+        label: "保存文件",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("extract")],
+        code: "fs.extract",
+        label: "解压归档",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("mkdir")],
+        code: "fs.mkdir",
+        label: "新建目录",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("touch")],
+        code: "fs.create",
+        label: "新建文件",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("rename")],
+        code: "fs.rename",
+        label: "移动或重命名",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("transfer")],
+        code: "fs.transfer",
+        label: "跨节点搬运",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("fs"), Seg::Lit("copy")],
+        code: "fs.copy",
+        label: "复制文件",
+    },
+    ActionRoute {
+        method: "DELETE",
+        segments: &[Seg::Lit("fs")],
+        code: "fs.delete",
+        label: "删除文件",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("webstack"), Seg::Any, Seg::Lit("test")],
+        code: "web.test",
+        label: "校验 Web 配置",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("webstack"), Seg::Any, Seg::Lit("reload")],
+        code: "web.reload",
+        label: "重载 Web 服务",
+    },
+    ActionRoute {
+        method: "PUT",
+        segments: &[Seg::Lit("webstack"), Seg::Any, Seg::Lit("config")],
+        code: "web.save",
+        label: "保存 Web 配置",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("check")],
+        code: "db.check",
+        label: "数据库巡检",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("query")],
+        code: "db.query",
+        label: "执行数据库语句",
+    },
+    ActionRoute {
+        method: "PUT",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("config")],
+        code: "db.save",
+        label: "保存数据库配置",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("start")],
+        code: "db.start",
+        label: "启动数据库",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("stop")],
+        code: "db.stop",
+        label: "停止数据库",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("restart")],
+        code: "db.restart",
+        label: "重启数据库",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("reload")],
+        code: "db.reload",
+        label: "重载数据库配置",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("backups")],
+        code: "db.backup",
+        label: "备份数据库",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("restore")],
+        code: "db.restore",
+        label: "恢复数据库备份",
+    },
+    ActionRoute {
+        method: "DELETE",
+        segments: &[Seg::Lit("dbstack"), Seg::Any, Seg::Lit("backups"), Seg::Any],
+        code: "db.backup.delete",
+        label: "删除数据库备份",
+    },
+];
+
+/// 界面下拉用的动作清单：按表中顺序去重，末尾补上兜底码。
+pub fn action_catalog() -> Vec<(&'static str, &'static str)> {
+    let mut catalog: Vec<(&'static str, &'static str)> = Vec::new();
+    for route in ACTION_ROUTES {
+        if catalog.iter().any(|(code, _)| *code == route.code) {
+            continue;
+        }
+        catalog.push((route.code, route.label));
+    }
+    catalog.push((FALLBACK_CODE, FALLBACK_LABEL));
+    catalog
+}
+
+/// 路径模式是否与请求路径逐段相符。
+fn matches_segments(pattern: &[Seg], path: &[&str]) -> bool {
+    pattern.len() == path.len()
+        && pattern.iter().zip(path).all(|(seg, part)| match seg {
+            Seg::Lit(text) => text == part,
+            Seg::Any => true,
+        })
+}
+
 pub async fn audit_middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let Some(action) = classify(req.method(), req.uri()) else {
         return next.run(req).await;
@@ -192,49 +489,13 @@ fn classify_segments(method: &Method, segments: &[&str]) -> Option<Action> {
         .strip_prefix(&["api", "v1"][..])
         .unwrap_or(segments);
 
-    let action = match (method.as_str(), rest) {
-        ("POST", ["processes", _]) => Some(("process.create", "添加进程")),
-        ("PUT", ["processes", _]) => Some(("process.update", "更新进程")),
-        ("DELETE", ["processes", _]) => Some(("process.delete", "删除进程")),
-        ("POST", ["processes", _, "start"]) => Some(("process.start", "启动进程")),
-        ("POST", ["processes", _, "stop"]) => Some(("process.stop", "停止进程")),
-        ("POST", ["processes", _, "restart"]) => Some(("process.restart", "重启进程")),
-        ("POST", ["processes", _, "health"]) => Some(("process.health", "健康检查")),
-        ("DELETE", ["processes", _, "logs"]) => Some(("logs.clear", "清空日志")),
-        ("POST", ["groups", _, "start"]) => Some(("group.start", "启动分组")),
-        ("POST", ["groups", _, "stop"]) => Some(("group.stop", "停止分组")),
-        ("POST", ["groups", _, "restart"]) => Some(("group.restart", "重启分组")),
-        ("POST", ["reload"]) => Some(("config.reload", "重新加载配置")),
-        ("POST", ["shutdown"]) => Some(("daemon.shutdown", "停止守护进程")),
-        ("POST", ["fs", "upload"]) => Some(("fs.upload", "上传文件")),
-        ("POST", ["fs", "upload", "session"]) => Some(("fs.upload.begin", "开始分片上传")),
-        ("PUT", ["fs", "upload", "session", _]) => Some(("fs.upload.chunk", "上传分片")),
-        ("POST", ["fs", "upload", "session", _, "finish"]) => Some(("fs.upload", "完成分片上传")),
-        ("DELETE", ["fs", "upload", "session", _]) => Some(("fs.upload.abort", "放弃上传")),
-        ("PUT", ["fs", "write"]) => Some(("fs.write", "保存文件")),
-        ("POST", ["fs", "extract"]) => Some(("fs.extract", "解压归档")),
-        ("POST", ["fs", "mkdir"]) => Some(("fs.mkdir", "新建目录")),
-        ("POST", ["fs", "touch"]) => Some(("fs.create", "新建文件")),
-        ("POST", ["fs", "rename"]) => Some(("fs.rename", "移动或重命名")),
-        ("POST", ["fs", "transfer"]) => Some(("fs.transfer", "跨节点搬运")),
-        ("POST", ["fs", "copy"]) => Some(("fs.copy", "复制文件")),
-        ("DELETE", ["fs"]) => Some(("fs.delete", "删除文件")),
-        ("POST", ["webstack", _, "test"]) => Some(("web.test", "校验 Web 配置")),
-        ("POST", ["webstack", _, "reload"]) => Some(("web.reload", "重载 Web 服务")),
-        ("PUT", ["webstack", _, "config"]) => Some(("web.save", "保存 Web 配置")),
-        ("POST", ["dbstack", _, "check"]) => Some(("db.check", "数据库巡检")),
-        ("POST", ["dbstack", _, "query"]) => Some(("db.query", "执行数据库语句")),
-        ("PUT", ["dbstack", _, "config"]) => Some(("db.save", "保存数据库配置")),
-        ("POST", ["dbstack", _, "start"]) => Some(("db.start", "启动数据库")),
-        ("POST", ["dbstack", _, "stop"]) => Some(("db.stop", "停止数据库")),
-        ("POST", ["dbstack", _, "restart"]) => Some(("db.restart", "重启数据库")),
-        ("POST", ["dbstack", _, "reload"]) => Some(("db.reload", "重载数据库配置")),
-        ("POST", ["dbstack", _, "backups"]) => Some(("db.backup", "备份数据库")),
-        ("POST", ["dbstack", _, "restore"]) => Some(("db.restore", "恢复数据库备份")),
-        ("DELETE", ["dbstack", _, "backups", _]) => Some(("db.backup.delete", "删除数据库备份")),
-        // 以后新增的写接口至少会留下痕迹，不会静默漏记。
-        _ => Some(("http.write", "写操作")),
-    }?;
+    // 以后新增的写接口至少会落到兜底码，不会静默漏记。
+    let route = ACTION_ROUTES
+        .iter()
+        .find(|route| route.method == method.as_str() && matches_segments(route.segments, rest));
+    let (code, label) = route.map_or((FALLBACK_CODE, FALLBACK_LABEL), |route| {
+        (route.code, route.label)
+    });
 
     let target = match rest {
         ["processes" | "groups", _, ..] => rest.get(1).map(ToString::to_string),
@@ -242,8 +503,8 @@ fn classify_segments(method: &Method, segments: &[&str]) -> Option<Action> {
         _ => None,
     };
     Some(Action {
-        code: action.0,
-        label: action.1,
+        code,
+        label,
         target,
     })
 }
@@ -526,6 +787,63 @@ mod tests {
 
     fn uri(value: &str) -> Uri {
         value.parse().expect("测试用 URI 应合法")
+    }
+
+    /// 按规则自身的模式生成一条路径，用于验证分类器与规则表同源。
+    fn sample_path(route: &ActionRoute) -> String {
+        route
+            .segments
+            .iter()
+            .map(|seg| match seg {
+                Seg::Lit(text) => *text,
+                Seg::Any => "sample",
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    #[test]
+    fn every_action_route_matches_itself() {
+        for route in ACTION_ROUTES {
+            let path = sample_path(route);
+            let method = Method::from_bytes(route.method.as_bytes()).expect("方法名合法");
+            let segments: Vec<&str> = path.split('/').collect();
+            let action = classify_segments(&method, &segments).expect("写操作应被审计");
+            assert_eq!(action.code, route.code, "{} /{path}", route.method);
+            assert_eq!(action.label, route.label, "{} /{path}", route.method);
+        }
+    }
+
+    #[test]
+    fn every_action_route_reaches_the_public_classifier() {
+        for route in ACTION_ROUTES {
+            let target = format!("/api/v1/{}", sample_path(route));
+            let method = Method::from_bytes(route.method.as_bytes()).expect("方法名合法");
+            let action = classify(&method, &uri(&target)).expect("写操作应被审计");
+            assert_eq!(action.code, route.code, "{method} {target}");
+        }
+    }
+
+    #[test]
+    fn action_catalog_lists_each_code_once() {
+        let catalog = action_catalog();
+        let mut seen: Vec<&str> = Vec::new();
+        for (code, label) in &catalog {
+            assert!(!seen.contains(code), "动作码重复：{code}");
+            seen.push(code);
+            for route in ACTION_ROUTES.iter().filter(|route| route.code == *code) {
+                assert_eq!(route.label, *label, "同一动作码的文案不一致：{code}");
+            }
+        }
+        assert_eq!(catalog.last().map(|(code, _)| *code), Some(FALLBACK_CODE));
+        let mut codes: Vec<&str> = ACTION_ROUTES.iter().map(|route| route.code).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(
+            catalog.len(),
+            codes.len() + 1,
+            "清单应是去重后的动作码加兜底"
+        );
     }
 
     #[test]

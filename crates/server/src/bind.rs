@@ -60,12 +60,7 @@ fn live_owner(port: u16) -> Option<std::io::Error> {
 /// 旧进程退出后端口仍被占着，新一代就再也绑不上。
 fn bind_socket(addr: SocketAddr, reuse: bool) -> std::io::Result<std::net::TcpListener> {
     let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
-    // Unix 上复用地址是重启的常态，与标准库默认行为一致；Windows 上只在接管残留时才开，
-    // 免得把「端口真被别的进程占着」也一并放过。
-    #[cfg(unix)]
-    socket.set_reuse_address(true)?;
-    #[cfg(windows)]
-    if reuse {
+    if reuses_address(reuse) {
         socket.set_reuse_address(true)?;
     }
     socket.set_nonblocking(true)?;
@@ -74,6 +69,20 @@ fn bind_socket(addr: SocketAddr, reuse: bool) -> std::io::Result<std::net::TcpLi
     let listener: std::net::TcpListener = socket.into();
     hide_from_children(&listener)?;
     Ok(listener)
+}
+
+/// 是否对监听地址开启复用。Unix 上复用地址是重启的常态，与标准库默认行为一致，
+/// 因此本平台恒为是，`requested` 不参与判断。
+#[cfg(unix)]
+const fn reuses_address(_requested: bool) -> bool {
+    true
+}
+
+/// 是否对监听地址开启复用。Windows 上只在接管 `TIME_WAIT` 残留时才开，
+/// 免得把「端口真被别的进程占着」也一并放过。
+#[cfg(windows)]
+const fn reuses_address(requested: bool) -> bool {
+    requested
 }
 
 /// 让监听套接字不被后续子进程继承。

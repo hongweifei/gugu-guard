@@ -374,12 +374,13 @@ function renderControls() {
     }
 }
 
-/// 重载按钮跟在配置面板里：写开关与 process 缺一不可。
+/// 重载按钮跟在配置面板里：只要求实例登记了 process，与写开关无关。
+/// 重载的实现就是重启受管进程，而启停本身不需要写开关；用写开关挡它只会与启停按钮自相矛盾。
 function renderReloadState() {
     const button = $('db-config-reload');
     const process = Boolean(detail?.process);
-    button.disabled = !writable || !process;
-    button.title = writable ? (process ? '' : '实例没有登记 process，重载无从执行') : '重载需要 daemon.dbstack.write';
+    button.disabled = !process;
+    button.title = process ? '重启受管进程：新的监听地址、端口与数据目录随本次重启生效' : '实例没有登记 process，重载无从执行';
 }
 
 /// 四种动作共用一条路径：服务端把它转给进程管理，这里只负责提示与刷新。

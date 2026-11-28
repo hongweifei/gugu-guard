@@ -6,6 +6,7 @@ import { API_BASE, api, apiPath } from '../core/api.js';
 import { esc, fmtBytes, fmtClock, fmtDateTime, levelRank, normStream } from '../core/format.js';
 import { onLogEntries, subscribeProcess } from '../core/live.js';
 import { state } from '../core/state.js';
+import { reportError } from '../ui/report.js';
 import { toast } from '../ui/toast.js';
 
 const LINE_HEIGHT = 22;
@@ -87,8 +88,7 @@ async function refresh() {
         render();
         scrollToBottom();
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
-        toast(error.message || '读取日志失败', 'error');
+        reportError(error, '读取日志失败');
     }
 }
 
@@ -117,8 +117,7 @@ async function searchHistory() {
         render();
         $('log-body').scrollTop = 0;
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
-        toast(error.message || '检索历史日志失败', 'error');
+        reportError(error, '检索历史日志失败');
     }
 }
 

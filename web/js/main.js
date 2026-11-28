@@ -9,6 +9,7 @@ import {
 } from './core/state.js';
 import { confirmAction, initConfirm } from './ui/dialog.js';
 import { closeDrawer, initDrawer, openDrawer } from './ui/drawer.js';
+import { isUnauthorized, reportError } from './ui/report.js';
 import { toast } from './ui/toast.js';
 import { initSidebar, loadNodes, notifyNodeUnreachable, setActiveView } from './views/sidebar.js';
 import { VIEWS } from './views/registry.js';
@@ -120,7 +121,7 @@ async function loadProcesses() {
         setProcesses(list || []);
         showBanner('');
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         setProcesses([]);
         showBanner(`${nodeLabel()} 读不到进程列表：${error.message}`);
         notifyNodeUnreachable(state.nodes.find((node) => node.id === state.node));
@@ -189,7 +190,7 @@ async function runAction(action, name, button) {
         const result = await api('POST', `/processes/${encodeURIComponent(name)}/${action}`);
         toast(result?.message || '操作已提交', 'success');
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '操作失败', 'error');
+        reportError(error, '操作失败');
     } finally {
         if (button && button.tagName === 'BUTTON' && document.contains(button)) busy(button, false);
         loadProcesses();
@@ -202,7 +203,7 @@ async function checkHealth(name) {
         toast(result?.message || '健康检查已执行', 'success');
         loadProcesses();
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '健康检查失败', 'error');
+        reportError(error, '健康检查失败');
     }
 }
 
@@ -220,7 +221,7 @@ async function removeProcess(name) {
         if (state.selected === name) closeDrawer();
         await loadProcesses();
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '删除失败', 'error');
+        reportError(error, '删除失败');
     }
 }
 
@@ -310,7 +311,7 @@ async function submitLogin() {
         connectLive();
     } catch (error) {
         setApiKey('');
-        $('login-error').textContent = error.message === 'Unauthorized' ? 'API Key 不正确' : (error.message || '认证失败');
+        $('login-error').textContent = isUnauthorized(error) ? 'API Key 不正确' : (error.message || '认证失败');
     } finally {
         busy(button, false);
     }

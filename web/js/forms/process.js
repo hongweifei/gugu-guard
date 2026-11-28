@@ -5,6 +5,7 @@ import { $, busy, toggleClass } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
 import { popOverlay, pushOverlay } from '../ui/overlay.js';
+import { reportError } from '../ui/report.js';
 import { toast } from '../ui/toast.js';
 import { addArgRow, addEnvRow, clearRows, collectArgs, collectEnv } from './dynamic.js';
 import { checked, nullable, number, raw, setChecked, setText, text } from './fields.js';
@@ -74,7 +75,7 @@ export async function openProcessForm(name = null) {
         const config = await api('GET', `/processes/${encodeURIComponent(name)}/config`);
         fillForm(name, config || {});
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '读取进程配置失败', 'error');
+        reportError(error, '读取进程配置失败');
         closeForm();
         return;
     } finally {
@@ -235,7 +236,7 @@ async function submit(event) {
         closeForm();
         if (onSaved) onSaved(name);
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '保存失败', 'error');
+        reportError(error, '保存失败');
     } finally {
         busy(button, false);
     }

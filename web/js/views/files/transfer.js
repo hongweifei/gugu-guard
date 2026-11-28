@@ -8,6 +8,7 @@ import { api, fetchStream, uploadXhr } from '../../core/api.js';
 import { state } from '../../core/state.js';
 import { fmtBytes } from '../../core/format.js';
 import { confirmAction } from '../../ui/dialog.js';
+import { isUnauthorized, reportError } from '../../ui/report.js';
 import { toast } from '../../ui/toast.js';
 
 import { CHUNK, RESUME_KEY, RETRY, store } from './store.js';
@@ -143,7 +144,7 @@ function reportTransferError(error, fallback) {
         toast('已取消传输', 'info');
         return;
     }
-    if (error?.message === 'Unauthorized') return;
+    if (isUnauthorized(error)) return;
     toast(error?.message || fallback, 'error');
 }
 
@@ -188,7 +189,7 @@ async function uploadOne(dir, file) {
             paused(target);
             return false;
         }
-        if (error?.message === 'Unauthorized') return false;
+        if (isUnauthorized(error)) return false;
         if (!isExistsError(error)) {
             toast(error.message || `上传 ${file.name} 失败`, 'error');
             return false;
@@ -208,7 +209,9 @@ async function uploadOne(dir, file) {
     } catch (error) {
         if (error?.name === 'AbortError') {
             paused(target);
-        } else if (error?.message !== 'Unauthorized') toast(error.message || `覆盖 ${file.name} 失败`, 'error');
+        } else {
+            reportError(error, `覆盖 ${file.name} 失败`);
+        }
         return false;
     }
 }
@@ -264,7 +267,7 @@ async function sendChunked(target, file, overwrite, task, session = null) {
             attempts = 0;
             saveResume({ id, node: state.node, path: target, name: file.name, size: file.size, offset });
         } catch (error) {
-            if (error?.name === 'AbortError' || error?.message === 'Unauthorized') throw error;
+            if (error?.name === 'AbortError' || isUnauthorized(error)) throw error;
             attempts += 1;
             if (attempts > RETRY) throw error;
             // 断线后以服务端为准：上一片可能已经落盘，半片也已被截断。
@@ -343,7 +346,7 @@ export async function resumeUpload(file) {
         await reload();
     } catch (error) {
         if (error?.name === 'AbortError') paused(saved.path);
-        else if (error?.message !== 'Unauthorized') toast(error.message || '续传失败', 'error');
+        else reportError(error, '续传失败');
     }
 }
 
@@ -372,7 +375,7 @@ export async function uploadDirectory(files) {
     // 先按深度建目录再传文件；mkdir 的 parents 语义让重复调用无害。
     for (const dir of [...new Set(items.map((item) => item.dir))].sort()) {
         await api('POST', `/fs/mkdir?path=${encodeURIComponent(dir)}`, { path: dir, parents: true }).catch((error) => {
-            if (error.message !== 'Unauthorized') toast(error.message || '创建目录失败', 'error');
+            reportError(error, '创建目录失败');
         });
     }
     await uploadMany(items);
@@ -427,7 +430,7 @@ async function dropItems(data) {
             }
         }
     } catch (error) {
-        if (error?.message !== 'Unauthorized') toast(error.message || '上传失败', 'error');
+        reportError(error, '上传失败');
     }
     await reload();
 }

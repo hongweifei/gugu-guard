@@ -4,6 +4,7 @@
 import { $ } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { esc, fmtBytes, fmtDuration, fmtRate, fmtDateTime } from '../core/format.js';
+import { isUnauthorized } from '../ui/report.js';
 import { toast } from '../ui/toast.js';
 
 const WINDOW_MINUTES = 60;
@@ -47,7 +48,7 @@ async function load() {
         if (target !== name) return;
         render(history?.points || [], exits || {}, system || {});
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         if (target !== name) return;
         $('metrics-body').innerHTML = `<div class="chart-empty">读取失败：${esc(error.message || '未知错误')}</div>`;
         toast(error.message || '读取指标失败', 'error');

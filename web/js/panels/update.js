@@ -6,6 +6,7 @@ import { api } from '../core/api.js';
 import { fmtBytes, fmtDateTime } from '../core/format.js';
 import { pushOverlay, popOverlay } from '../ui/overlay.js';
 import { confirmAction } from '../ui/dialog.js';
+import { isUnauthorized, reportError } from '../ui/report.js';
 import { toast } from '../ui/toast.js';
 import { setVersion, subscribe } from '../core/state.js';
 
@@ -99,7 +100,7 @@ async function runCheck() {
             toast('已是最新版本', 'success');
         }
     } catch (error) {
-        if (error.message !== 'Unauthorized') {
+        if (!isUnauthorized(error)) {
             renderPhase({ phase: 'failed', message: error.message });
             toast(error.message || '检查更新失败', 'error');
         }
@@ -115,7 +116,7 @@ async function setAuto(auto) {
         render(data);
         toast('自动更新设置已写入配置文件', 'success');
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '保存失败', 'error');
+        reportError(error, '保存失败');
     }
 }
 
@@ -142,7 +143,7 @@ async function applyUpdate() {
         toast('更新已开始，守护进程会在替换后自动重启', 'info', 6000);
     } catch (error) {
         busy(button, false);
-        if (error.message !== 'Unauthorized') toast(error.message || '更新失败', 'error');
+        reportError(error, '更新失败');
     }
 }
 
@@ -176,7 +177,7 @@ function startPolling() {
                 stopPolling();
             }
         } catch (error) {
-            if (error.message === 'Unauthorized') return;
+            if (isUnauthorized(error)) return;
             offline = true;
             renderPhase({ phase: 'restarting', message: '守护进程正在重启，等待重新连接' });
         }

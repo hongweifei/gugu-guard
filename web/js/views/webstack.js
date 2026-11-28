@@ -5,6 +5,7 @@
 import { $, busy, clear, el, show } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { confirmAction } from '../ui/dialog.js';
+import { isUnauthorized } from '../ui/report.js';
 import { toast } from '../ui/toast.js';
 
 /// 实例列表、是否可写与配置项自身的问题都来自一次列表请求。
@@ -68,7 +69,7 @@ async function reload(announce) {
         if (selected) await loadDetail(selected);
         else renderDetail();
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         loaded = false;
         $('web-mode').textContent = `读不到实例列表：${error.message}`;
         instances = [];
@@ -150,7 +151,7 @@ async function loadDetail(name) {
             renderDetail();
         }
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         toast(`读不到「${name}」的详情：${error.message}`, 'error');
     }
 }
@@ -260,7 +261,7 @@ async function runCheck(kind) {
             : '已让实例重新加载配置', report.ok ? 'success' : 'error');
         if (kind === 'reload') loadDetail(selected);
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         renderReport(kind === 'test' ? '校验失败' : '重载失败', null, error.message);
         toast(error.message, 'error');
     } finally {
@@ -328,7 +329,7 @@ async function loadConfig() {
             ? `文件共 ${file.bytes} 字节，只载入了开头一段；保存会覆盖整份文件，请谨慎。`
             : `${file.path} · ${file.bytes} 字节`;
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         toast(error.message, 'error');
     } finally {
         busy(button, false);
@@ -359,7 +360,7 @@ async function saveConfig() {
         toast('配置已保存并通过校验', 'success');
         loadDetail(editing);
     } catch (error) {
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         renderReport('保存失败', null, error.message);
         toast('保存未通过，文件已回滚', 'error');
     } finally {

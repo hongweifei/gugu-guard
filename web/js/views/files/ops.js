@@ -8,6 +8,7 @@ import { api, request } from '../../core/api.js';
 import { state } from '../../core/state.js';
 import { confirmAction } from '../../ui/dialog.js';
 import { promptText } from '../../ui/prompt.js';
+import { isUnauthorized, reportError } from '../../ui/report.js';
 import { toast } from '../../ui/toast.js';
 
 import { CLIP_KEY, store } from './store.js';
@@ -93,7 +94,7 @@ export async function pasteClipboard() {
         try {
             result = await send('POST', url, { ...body, overwrite: false });
         } catch (error) {
-            if (error.message === 'Unauthorized') return;
+            if (isUnauthorized(error)) return;
             if (!isExistsError(error)) {
                 toast(error.message || '粘贴失败', 'error');
                 return;
@@ -112,7 +113,7 @@ export async function pasteClipboard() {
         if (store.selected?.path === source.path) clearPreview();
         await reload();
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '粘贴失败', 'error');
+        reportError(error, '粘贴失败');
     } finally {
         renderClipboard();
     }
@@ -136,7 +137,7 @@ export async function extractEntry(entry, button) {
         await reload();
         return;
     } catch (error) {
-        if (error?.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         if (!String(error?.message || '').includes('目标已存在')) {
             toast(error?.message || `解压 ${entry.name} 失败`, 'error');
             return;
@@ -158,7 +159,7 @@ export async function extractEntry(entry, button) {
         toast(result?.message || `已解压 ${entry.name}`, 'success');
         await reload();
     } catch (error) {
-        if (error?.message !== 'Unauthorized') toast(error?.message || `解压 ${entry.name} 失败`, 'error');
+        reportError(error, `解压 ${entry.name} 失败`);
     } finally {
         setBusy(false);
     }
@@ -190,7 +191,7 @@ export async function createEntry(kind) {
             if (entry) await openFile(entry);
         }
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '创建失败', 'error');
+        reportError(error, '创建失败');
     }
 }
 
@@ -211,7 +212,7 @@ export async function renameEntry(entry) {
         if (entry.path === store.current) openDirectory(parentOf(to));
         else await reload();
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '重命名失败', 'error');
+        reportError(error, '重命名失败');
     }
 }
 
@@ -231,7 +232,7 @@ export async function copyEntry(entry) {
         toast(`已复制到 ${to}`, 'success');
         await reload();
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '复制失败', 'error');
+        reportError(error, '复制失败');
     }
 }
 
@@ -240,7 +241,7 @@ async function relocate(url, from, to) {
     try {
         return await api('POST', url, { from, to, overwrite: false });
     } catch (error) {
-        if (error.message === 'Unauthorized' || !isExistsError(error)) throw error;
+        if (isUnauthorized(error) || !isExistsError(error)) throw error;
     }
     const ok = await confirmAction({
         title: '覆盖目标',
@@ -269,6 +270,6 @@ export async function removeEntry(entry) {
         if (store.selected?.path === entry.path) clearPreview();
         await reload();
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '删除失败', 'error');
+        reportError(error, '删除失败');
     }
 }

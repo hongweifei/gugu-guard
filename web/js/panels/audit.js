@@ -3,7 +3,7 @@
 import { $, debounce } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { auditActor, esc, fmtDateTime } from '../core/format.js';
-import { toast } from '../ui/toast.js';
+import { reportError } from '../ui/report.js';
 
 let seq = 0;
 
@@ -41,8 +41,7 @@ async function reload() {
         render(data);
     } catch (error) {
         if (current !== seq) return;
-        if (error.message === 'Unauthorized') return;
-        toast(error.message || '读取审计记录失败', 'error');
+        reportError(error, '读取审计记录失败');
     }
 }
 

@@ -5,6 +5,7 @@ import { $, el } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { esc } from '../core/format.js';
 import { popOverlay, pushOverlay } from '../ui/overlay.js';
+import { isUnauthorized } from '../ui/report.js';
 import { toast } from '../ui/toast.js';
 
 const LAYER = 'fs';
@@ -79,7 +80,7 @@ async function browse(path) {
         renderEntries(data.entries || []);
     } catch (error) {
         if (ticket !== seq) return;
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         $('fs-list').innerHTML = `<p class="fs-empty">${esc(error.message)}</p>`;
     }
 }

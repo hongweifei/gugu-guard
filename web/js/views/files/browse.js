@@ -6,6 +6,7 @@ import { $, busy } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
 import { state } from '../../core/state.js';
 import { esc, fmtBytes, fmtDateTime } from '../../core/format.js';
+import { isUnauthorized, reportError } from '../../ui/report.js';
 import { toast } from '../../ui/toast.js';
 
 import { hooks, rowActions, store } from './store.js';
@@ -22,7 +23,7 @@ export async function loadRoots() {
         renderRoots();
         renderMode();
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '读取文件根目录失败', 'error');
+        reportError(error, '读取文件根目录失败');
     }
 }
 
@@ -64,7 +65,7 @@ export async function reload() {
         $('files-up').disabled = !store.upTarget;
     } catch (error) {
         if (ticket !== store.seq) return;
-        if (error.message === 'Unauthorized') return;
+        if (isUnauthorized(error)) return;
         toast(error.message || '读取目录失败', 'error');
     }
 }
@@ -174,7 +175,7 @@ export async function openFile(entry) {
         renderPreview(entry, file);
     } catch (error) {
         if (ticket !== store.seq) return;
-        if (error.message !== 'Unauthorized') toast(error.message || '读取文件失败', 'error');
+        reportError(error, '读取文件失败');
     }
 }
 
@@ -255,7 +256,7 @@ export async function save() {
         const entry = store.entries.find((item) => item.path === path);
         if (entry) await openFile(entry);
     } catch (error) {
-        if (error.message !== 'Unauthorized') toast(error.message || '保存失败', 'error');
+        reportError(error, '保存失败');
     } finally {
         busy(button, false);
         updateSaveState();

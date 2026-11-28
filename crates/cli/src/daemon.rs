@@ -237,12 +237,13 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .next()
         .context(format!("地址没有可用结果: {addr_str}"))?;
 
-    // 终端、文件写、Web 服务器写都会把系统交给能访问面板的人：对外监听时必须有 Key。
+    // 终端、文件写、Web 服务器写与数据库写都会把系统交给能访问面板的人：对外监听时必须有 Key。
     // 放在日志、PID 与 manager 之前，配置不安全就干净退出，不留下半启动状态。
     for (enabled, surface) in [
         (config.daemon.web.terminal, Surface::Terminal),
         (config.daemon.web.fs_write, Surface::FsWrite),
         (config.daemon.webstack.write, Surface::WebstackWrite),
+        (config.daemon.dbstack.write, Surface::DbstackWrite),
     ] {
         gugu_server::exposure::check(addr.ip(), api_key.as_deref(), enabled, surface)
             .map_err(anyhow::Error::msg)?;

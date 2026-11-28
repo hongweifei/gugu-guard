@@ -57,12 +57,13 @@ pub async fn run_server(
     state: AppState,
     mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<()> {
-    // 库调用方也不能绕过这条门槛：终端、文件写、Web 服务器写三者条件一致。
+    // 库调用方也不能绕过这条门槛：终端、文件写、Web 服务器写、数据库写四者条件一致。
     let api_key = state.api_key.as_deref();
     for (enabled, surface) in [
         (state.terminal_enabled, Surface::Terminal),
         (state.fs.writable(), Surface::FsWrite),
         (state.webstack.write(), Surface::WebstackWrite),
+        (state.dbstack.write(), Surface::DbstackWrite),
     ] {
         exposure::check(addr.ip(), api_key, enabled, surface).map_err(anyhow::Error::msg)?;
     }

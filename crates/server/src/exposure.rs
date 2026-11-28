@@ -1,6 +1,6 @@
 //! 启动门槛：WebUI 上任何能改动系统的开关，对外监听都必须配 API Key。
 //!
-//! 三个开关（终端、文件写、Web 服务器写）的判断条件完全一致，只是提示语里
+//! 四个开关（终端、文件写、Web 服务器写、数据库写）的判断条件完全一致，只是提示语里
 //! 要说明是哪个开关、被滥用的后果是什么。条件与文案都只在这里维护一份。
 
 use std::net::IpAddr;
@@ -14,6 +14,8 @@ pub enum Surface {
     FsWrite,
     /// Web 服务器配置写权限。
     WebstackWrite,
+    /// 数据库写权限：改配置、执行写语句、恢复与删除备份。
+    DbstackWrite,
 }
 
 impl Surface {
@@ -23,6 +25,7 @@ impl Surface {
             Surface::Terminal => "daemon.web.terminal",
             Surface::FsWrite => "daemon.web.fs_write",
             Surface::WebstackWrite => "daemon.webstack.write",
+            Surface::DbstackWrite => "daemon.dbstack.write",
         }
     }
 
@@ -33,6 +36,9 @@ impl Surface {
             Surface::FsWrite => "写权限等于把文件系统交给任何能访问面板的人",
             Surface::WebstackWrite => {
                 "写权限等于让能访问面板的人修改 nginx / Caddy 的配置并触发热载"
+            }
+            Surface::DbstackWrite => {
+                "写权限等于让能访问面板的人执行写语句、用备份覆盖数据库并修改数据库配置"
             }
         }
     }
@@ -99,6 +105,7 @@ mod tests {
             (Surface::Terminal, "daemon.web.terminal"),
             (Surface::FsWrite, "daemon.web.fs_write"),
             (Surface::WebstackWrite, "daemon.webstack.write"),
+            (Surface::DbstackWrite, "daemon.dbstack.write"),
         ];
         for (surface, switch) in cases {
             let error = check(ip("0.0.0.0"), None, true, surface).expect_err("应拒绝");

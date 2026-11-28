@@ -234,12 +234,9 @@ fn normalize_root(root: &Path) -> PathBuf {
 
 /// 按路径分量比较，`/data` 不会把 `/database` 算作子目录。
 fn is_under(path: &Path, root: &Path) -> bool {
-    if path.starts_with(root) {
-        return true;
-    }
     // Windows 的文件系统不区分大小写，`D:\Data` 与 `d:\data` 是同一个目录。
     #[cfg(windows)]
-    {
+    let under_ignoring_case = {
         let lower = |p: &Path| p.to_string_lossy().to_lowercase().replace('/', "\\");
         let path = lower(path);
         let root = lower(root);
@@ -248,19 +245,17 @@ fn is_under(path: &Path, root: &Path) -> bool {
             || path
                 .strip_prefix(root)
                 .is_some_and(|rest| rest.starts_with('\\'))
-    }
+    };
     #[cfg(not(windows))]
-    {
-        false
-    }
+    let under_ignoring_case = false;
+
+    path.starts_with(root) || under_ignoring_case
 }
 
 fn same_path(left: &Path, right: &Path) -> bool {
-    if left == right {
-        return true;
-    }
+    // Windows 的文件系统不区分大小写，同一路径可能只有大小写或分隔符不同。
     #[cfg(windows)]
-    {
+    let same_after_normalize = {
         let normalize = |p: &Path| {
             p.to_string_lossy()
                 .to_lowercase()
@@ -269,11 +264,11 @@ fn same_path(left: &Path, right: &Path) -> bool {
                 .to_string()
         };
         normalize(left) == normalize(right)
-    }
+    };
     #[cfg(not(windows))]
-    {
-        false
-    }
+    let same_after_normalize = false;
+
+    left == right || same_after_normalize
 }
 #[cfg(test)]
 mod tests {

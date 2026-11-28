@@ -156,6 +156,8 @@ fn spawn_daemon(exe: &Path, cwd: &Path) -> Result<u32> {
 
 #[cfg(unix)]
 fn spawn_daemon(exe: &Path, cwd: &Path) -> Result<u32> {
+    use std::os::unix::process::CommandExt;
+
     let mut command = Command::new(exe);
     command
         .args(["daemon", "start"])
@@ -164,7 +166,6 @@ fn spawn_daemon(exe: &Path, cwd: &Path) -> Result<u32> {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     // 独立进程组：替身退出不会带走新守护进程
-    use std::os::unix::process::CommandExt;
     command.process_group(0);
     let child = command
         .spawn()

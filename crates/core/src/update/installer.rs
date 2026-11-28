@@ -110,6 +110,9 @@ pub fn verify_binary(bin: &Path, expect: &Version) -> Result<(), String> {
 /// # Errors
 /// 备份改名失败、复制失败或权限设置失败时返回原因。
 pub fn install(plan: &InstallPlan) -> Result<(), String> {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
     if plan.target.exists() {
         if plan.backup.exists() {
             std::fs::remove_file(&plan.backup)
@@ -131,7 +134,6 @@ pub fn install(plan: &InstallPlan) -> Result<(), String> {
     {
         std::fs::rename(&plan.staged, &plan.target)
             .map_err(|e| format!("写入 {} 失败: {e}", plan.target.display()))?;
-        use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&plan.target, std::fs::Permissions::from_mode(0o755))
             .map_err(|e| format!("设置 {} 的可执行权限失败: {e}", plan.target.display()))?;
     }

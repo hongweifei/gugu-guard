@@ -38,8 +38,8 @@ pub(crate) fn finish(result: Result<()>, message: &str) -> Response {
 fn status_of(error: &GuguError) -> StatusCode {
     use GuguError::{
         AlreadyRunning, BadRequest, ConfigError, ConfigInvalid, CyclicDependency, DbFailed,
-        DbPathDenied, DbReadOnly, Internal, InvalidPath, Io, NotFound, NotRunning, PathDenied,
-        PathRefused, ProcessNotFound, ReadOnly, StartFailed, Unauthorized, WebFailed,
+        DbPathDenied, DbReadOnly, DbUnavailable, Internal, InvalidPath, Io, NotFound, NotRunning,
+        PathDenied, PathRefused, ProcessNotFound, ReadOnly, StartFailed, Unauthorized, WebFailed,
         WebPathDenied, WebReadOnly,
     };
 
@@ -52,6 +52,8 @@ fn status_of(error: &GuguError) -> StatusCode {
         | DbPathDenied(_) => StatusCode::FORBIDDEN,
         ConfigInvalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
         Internal(_) | Io(_) | WebFailed(_) | DbFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        // 本机缺客户端或凭据：这台机器暂时提供不了这项能力，补齐环境即可恢复。
+        DbUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
 
@@ -129,6 +131,10 @@ mod tests {
             (
                 GuguError::DbFailed("mysqldump 失败".into()),
                 StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                GuguError::DbUnavailable("没有 psql 客户端".into()),
+                StatusCode::SERVICE_UNAVAILABLE,
             ),
         ];
         for (error, want) in cases {

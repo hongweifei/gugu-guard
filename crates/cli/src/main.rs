@@ -484,6 +484,19 @@ enum DbAction {
         #[arg(long)]
         path: Option<String>,
     },
+
+    #[command(about = "执行一条语句：只读语句直接可用，写语句需 daemon.dbstack.write")]
+    Query {
+        name: String,
+        /// 语句原文；Redis 填一条命令（如 `INFO memory`）
+        statement: String,
+        /// 返回行数上限，缺省 200，最多 1000
+        #[arg(long)]
+        limit: Option<usize>,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]

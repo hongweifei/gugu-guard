@@ -237,6 +237,26 @@ async fn print_api_response(resp: reqwest::Response) -> Result<()> {
     Ok(())
 }
 
+/// POST 一个 JSON 请求体，并把响应解成 `T`。
+async fn post_json_body<T: serde::de::DeserializeOwned>(
+    api: &ApiHelper<'_>,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<T> {
+    let resp = api
+        .post(path)
+        .json(body)
+        .send()
+        .await
+        .context("无法连接到守护进程")?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(api_error(status, &text));
+    }
+    serde_json::from_str(&text).with_context(|| format!("解析 {path} 的响应失败"))
+}
+
 fn parse_log_format(raw: &str) -> Result<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "auto" => Ok("auto"),

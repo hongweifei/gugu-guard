@@ -4,7 +4,7 @@
 //! CLI 不自己读数据库配置。
 
 use anyhow::Result;
-use gugu_core::dbstack::{CheckReport, ConfigFile, InstanceDetail, InstanceView};
+use gugu_core::dbstack::{CheckReport, ConfigFile, InstanceDetail, InstanceView, QueryResult};
 use gugu_core::net::encode_path_segment;
 use serde::Deserialize;
 
@@ -71,6 +71,26 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &DbAction) -> Result<(
             }
             if file.redacted {
                 eprintln!("（口令值已遮盖）");
+            }
+        }
+
+        DbAction::Query {
+            name,
+            statement,
+            limit,
+            json,
+        } => {
+            let body = serde_json::json!({ "statement": statement, "limit": limit });
+            let result: QueryResult =
+                super::post_json_body(api, &format!("{}/query", item_path(name)), &body).await?;
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else {
+                super::output::print_db_query(&result);
+            }
+            if !result.ok {
+                // 客户端原话已经给出，退出码让脚本能判断这条语句没成功。
+                anyhow::bail!("语句执行失败");
             }
         }
     }

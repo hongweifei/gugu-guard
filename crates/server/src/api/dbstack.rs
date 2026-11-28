@@ -25,6 +25,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/dbstack/{name}", get(detail_dbstack))
         .route("/api/v1/dbstack/{name}/check", post(check_dbstack))
         .route("/api/v1/dbstack/{name}/config", get(read_config))
+        .route("/api/v1/dbstack/{name}/query", post(query_dbstack))
 }
 
 /// 列表响应：实例 + 是否可写 + 配置项本身的问题。
@@ -88,6 +89,18 @@ async fn read_config(
     .await
     {
         Ok(file) => Json(file).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn query_dbstack(
+    State(state): State<AppState>,
+    AxumPath(name): AxumPath<String>,
+    Json(request): Json<gugu_core::dbstack::QueryRequest>,
+) -> Response {
+    let stack = Arc::clone(&state.dbstack);
+    match blocking(stack, move |stack| stack.query(&name, &request)).await {
+        Ok(result) => Json(result).into_response(),
         Err(error) => failure(error),
     }
 }

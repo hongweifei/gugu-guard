@@ -773,3 +773,39 @@ fn db_endpoint(view: &gugu_core::dbstack::InstanceView) -> String {
         _ => view.socket.clone().unwrap_or_else(|| "-".to_string()),
     }
 }
+
+/// 查询结果：有列就排成表格，没有列（Redis、写语句）就打印客户端原话。
+pub(crate) fn print_db_query(result: &gugu_core::dbstack::QueryResult) {
+    let mode = if result.read_only { "只读" } else { "写" };
+    if result.columns.is_empty() {
+        println!("{} · {mode}（{} ms）", result.engine, result.elapsed_ms);
+        let output = result.output.trim();
+        println!(
+            "{}",
+            if output.is_empty() {
+                "（没有输出）"
+            } else {
+                output
+            }
+        );
+        return;
+    }
+    println!(
+        "{} 行{} · {mode}（{} ms）",
+        result.rows.len(),
+        if result.truncated {
+            "（已截断）"
+        } else {
+            ""
+        },
+        result.elapsed_ms
+    );
+    let mut table = new_table(result.columns.iter().map(String::as_str).collect());
+    for row in &result.rows {
+        table.add_row(row.iter().map(Cell::new).collect::<Vec<_>>());
+    }
+    println!("{table}");
+    if result.truncated {
+        println!("结果已按上限截断；用 --limit 调整，最多 1000 行");
+    }
+}

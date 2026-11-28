@@ -222,13 +222,15 @@ fn classify_segments(method: &Method, segments: &[&str]) -> Option<Action> {
         ("POST", ["webstack", _, "test"]) => Some(("web.test", "校验 Web 配置")),
         ("POST", ["webstack", _, "reload"]) => Some(("web.reload", "重载 Web 服务")),
         ("PUT", ["webstack", _, "config"]) => Some(("web.save", "保存 Web 配置")),
+        ("POST", ["dbstack", _, "check"]) => Some(("db.check", "数据库巡检")),
+        ("POST", ["dbstack", _, "query"]) => Some(("db.query", "执行数据库语句")),
         // 以后新增的写接口至少会留下痕迹，不会静默漏记。
         _ => Some(("http.write", "写操作")),
     }?;
 
     let target = match rest {
         ["processes" | "groups", _, ..] => rest.get(1).map(ToString::to_string),
-        ["webstack", name, ..] => Some((*name).to_string()),
+        ["webstack" | "dbstack", name, ..] => Some((*name).to_string()),
         _ => None,
     };
     Some(Action {
@@ -455,6 +457,21 @@ mod tests {
             assert_eq!(action.code, code, "{target_uri}");
             assert_eq!(action.target.as_deref(), target, "{target_uri}");
         }
+    }
+
+    #[test]
+    fn database_operations_carry_the_instance_name() {
+        let check = classify(&Method::POST, &uri("/api/v1/dbstack/hub-mysql/check"))
+            .expect("数据库巡检应被审计");
+        assert_eq!(check.code, "db.check");
+        assert_eq!(check.target.as_deref(), Some("hub-mysql"));
+
+        let query = classify(&Method::POST, &uri("/api/v1/dbstack/hub-redis/query"))
+            .expect("查询控制台应被审计");
+        assert_eq!(query.code, "db.query");
+        assert_eq!(query.target.as_deref(), Some("hub-redis"));
+
+        assert!(classify(&Method::GET, &uri("/api/v1/dbstack/hub-mysql")).is_none());
     }
 
     fn uri(value: &str) -> Uri {

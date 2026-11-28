@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 const MAX_OUTPUT: usize = 8 * 1024;
 /// 轮询子进程状态的间隔。
 const POLL: Duration = Duration::from_millis(20);
-
 /// 一次执行的结果。
 #[derive(Debug, Clone)]
 pub struct Exec {
@@ -62,7 +61,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    run(binary, args, timeout, None, &[])
+    run(binary, args, timeout, None, &[], MAX_OUTPUT)
 }
 
 /// 在指定目录里执行。nginx 的相对路径（`temp/`、`logs/`）按 prefix 解析，
@@ -75,7 +74,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    run(binary, args, timeout, Some(cwd), &[])
+    run(binary, args, timeout, Some(cwd), &[], MAX_OUTPUT)
 }
 
 /// 带工作目录与环境变量执行：数据库客户端用这个形态传口令。
@@ -93,7 +92,26 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    run(binary, args, timeout, cwd, envs)
+    run(binary, args, timeout, cwd, envs, MAX_OUTPUT)
+}
+
+/// 带输出上限执行：查询控制台要拿回完整结果集，8 KiB 的默认上限会截掉数据。
+///
+/// # Errors
+/// 同 [`exec_with`]。
+pub fn exec_limited<I, S>(
+    binary: &Path,
+    args: I,
+    timeout: Duration,
+    cwd: Option<&Path>,
+    envs: &[(&str, &str)],
+    max_output: usize,
+) -> Result<Exec, String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    run(binary, args, timeout, cwd, envs, max_output)
 }
 
 fn run<I, S>(
@@ -102,6 +120,7 @@ fn run<I, S>(
     timeout: Duration,
     cwd: Option<&Path>,
     envs: &[(&str, &str)],
+    max_output: usize,
 ) -> Result<Exec, String>
 where
     I: IntoIterator<Item = S>,
@@ -145,7 +164,7 @@ where
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let text = read_text(&log);
+                    let text = read_text(&log, max_output);
                     let _ = std::fs::remove_file(&log);
                     return Err(format!(
                         "{} 在 {} 秒内没有结束，已终止{}",
@@ -167,7 +186,7 @@ where
         }
     };
 
-    let text = read_text(&log);
+    let text = read_text(&log, max_output);
     let _ = std::fs::remove_file(&log);
     Ok(Exec {
         code,
@@ -186,11 +205,11 @@ fn temp_path() -> std::path::PathBuf {
 }
 
 /// 读回输出：UTF-8 损坏时按有损转换处理，超长截断并注明。
-fn read_text(path: &Path) -> String {
+fn read_text(path: &Path, max_output: usize) -> String {
     let bytes = std::fs::read(path).unwrap_or_default();
-    let clipped = bytes.len() > MAX_OUTPUT;
+    let clipped = bytes.len() > max_output;
     let slice = if clipped {
-        &bytes[..MAX_OUTPUT]
+        &bytes[..max_output]
     } else {
         &bytes[..]
     };
@@ -284,7 +303,7 @@ mod tests {
         let text = "x".repeat(MAX_OUTPUT * 2);
         let path = temp_path();
         std::fs::write(&path, &text).expect("写临时文件");
-        let read = read_text(&path);
+        let read = read_text(&path, MAX_OUTPUT);
         let _ = std::fs::remove_file(&path);
         assert!(
             read.ends_with("（输出过长，已截断）"),

@@ -17,6 +17,7 @@ mod mysql;
 mod parse;
 mod postgres;
 mod probe;
+mod query;
 mod redact;
 mod redis;
 mod sqlite;
@@ -322,6 +323,8 @@ pub struct InstanceDetail {
     pub findings: Vec<Finding>,
 }
 
+pub use query::{QueryRequest, QueryResult};
+
 /// 一次校验的结果。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckReport {
@@ -522,6 +525,19 @@ impl DbStack {
         Err(crate::GuguError::NotFound(format!(
             "没有名为 {name} 的数据库实例；{known}"
         )))
+    }
+
+    /// 在实例上执行一条语句：只读语句始终可用，写语句要 `daemon.dbstack.write` 打开。
+    ///
+    /// # Errors
+    /// 实例不存在、语句为空或多条、写开关关闭、客户端缺失或执行失败时返回原因。
+    pub fn query(
+        &self,
+        name: &str,
+        request: &query::QueryRequest,
+    ) -> crate::Result<query::QueryResult> {
+        let instance = self.find(name)?;
+        query::run(instance, request, self.write)
     }
 
     /// 版本探测带缓存：同一个二进制 60 秒内只起一次进程。

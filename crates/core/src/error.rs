@@ -51,6 +51,9 @@ pub enum GuguError {
     /// 客户端命令或备份流程失败：正文是工具原话。
     #[error("{0}")]
     DbFailed(String),
+    /// 本机缺少调用数据库所需的客户端或环境变量：装好或补齐配置就能恢复。
+    #[error("{0}")]
+    DbUnavailable(String),
     /// 配置语法或内容不合法：写入后校验失败也走这里。
     #[error("{0}")]
     ConfigInvalid(String),

@@ -384,6 +384,7 @@
                         </div>
                         <div class="web-actions">
                             <button type="button" class="btn btn-sm" id="db-check" disabled>巡检</button>
+                            <button type="button" class="btn btn-sm" id="db-query" disabled>查询</button>
                             <button type="button" class="btn btn-sm" id="db-preview" disabled>看配置</button>
                         </div>
                     </header>
@@ -398,6 +399,30 @@
                     </div>
 
                     <p class="web-note" id="db-warn" hidden></p>
+
+                    <div class="db-console" id="db-console" hidden>
+                        <div class="db-console-bar">
+                            <span class="db-config-title">查询控制台</span>
+                            <span class="web-report-meta mono" id="db-console-meta"></span>
+                            <button type="button" class="btn btn-sm btn-quiet" id="db-console-close">收起</button>
+                        </div>
+                        <textarea class="db-console-input mono" id="db-console-input" rows="3" spellcheck="false" aria-label="语句" placeholder="SELECT * FROM notes LIMIT 10;"></textarea>
+                        <div class="db-console-actions">
+                            <span class="note" id="db-console-mode"></span>
+                            <label class="note db-console-limit-label">行数上限
+                                <input class="db-console-limit mono" id="db-console-limit" type="number" min="1" max="1000" value="200">
+                            </label>
+                            <button type="button" class="btn btn-sm btn-primary" id="db-console-run">执行</button>
+                        </div>
+                        <p class="note" id="db-console-hint" hidden></p>
+                        <div class="table-wrap table-wrap-plain db-console-result" id="db-console-result" hidden>
+                            <table class="atable dbtable" id="db-console-table">
+                                <thead id="db-console-head"></thead>
+                                <tbody id="db-console-body"></tbody>
+                            </table>
+                        </div>
+                        <pre class="db-console-text mono" id="db-console-text" hidden></pre>
+                    </div>
 
                     <div class="table-wrap table-wrap-plain db-settings">
                         <table class="atable dbtable" id="dbtable">

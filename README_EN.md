@@ -376,11 +376,13 @@ gugu-guard/
 │   │               # node proxy, file transfer, update service, static assets
 │   └── cli/        # Command line tool: client split by command domain, local commands handled in place
 ├── web/            # WebUI (no build step, ES modules embedded into the binary)
-│   ├── index.html
+│   ├── index.html  # Page shell: six view sections, drawer, overlays
 │   ├── css/        # tokens(design tokens) / layout(shell) / components(shared controls) / panels(panels) / views(view-specific)
-│   └── js/         # core(state/API/live channel/formatting) · ui(primitives/overlay stack/dialog/drawer/toast)
-│                   # views(registry/sidebar/topbar/stats/groups/process table/files/web servers/databases) · panels(overview/logs/metrics/audit/terminal)
-│                   # forms(fields/dynamic rows/health/network/alerts/file browser/form body) · main(wiring & boot)
+│   ├── tools/      # check.mjs: static checks for import targets, layering, export surface and DOM ids
+│   └── js/         # core(state/API/live channel/formatting) · ui(primitives/overlay/dialog/drawer/toast/error reporting)
+│                   # views(registry/sidebar/topbar/stats/groups/process table/master-detail shell/files/web servers/databases/audit/terminal)
+│                   # panels(overview/logs/metrics/update/process drawer) · forms(fields/dynamic rows/health/network/alerts/file browser/form body)
+│                   # main(wiring & boot)
 ├── config.example.toml
 └── Cargo.toml      # Workspace root config
 ```
@@ -393,9 +395,19 @@ gugu-guard/
   submodules call `failure` / `finish` instead of picking a status code themselves.
 - **Startup gate**: the terminal, file-write, web-server-write and database-write switches share one check and one
   message in `crates/server/src/exposure.rs`; the CLI validates the same four switches before starting.
-- **Frontend layering**: `core → ui / views / panels / forms → main`. View containers and sidebar copy live only in
-  `web/js/views/registry.js`, view lifecycles are attached in `VIEW_HOOKS` of `main.js`, and view-specific styles live
-  in `web/css/views.css`.
+- **Frontend layering**: `core → ui → views / panels / forms → main`. Higher layers may import lower ones; a reverse
+  import fails `web/tools/check.mjs`. Views read only `core` API and state, and `main.js` does the final wiring and boot.
+- **View registry**: navigation order, title, subtitle, icon, topbar tools, lifecycle and per-node availability all live
+  in `web/js/views/registry.js`; sidebar rendering, the title bar and view switching read that single copy, so a new view
+  only touches the registry plus its section in `index.html`. View-specific styles live in `web/css/views.css`.
+- **Master-detail views**: list-plus-detail views are assembled with `createMaster` from `views/master.js`;
+  `views/dbstack/` splits store, list, detail, check, control, config, console and backup by responsibility, with
+  structural class names prefixed `master-`.
+- **Error reporting**: `core/api.js` throws only `ApiError` carrying `status` and `code`; call sites go through
+  `reportError` in `ui/report.js`, and 401 is left to the login layer without a duplicate toast.
+- **Frontend check**: `node web/tools/check.mjs` verifies that every import target exists, plus layering, export
+  surface and DOM ids, exiting non-zero on failure. Changes under `web/` need a rebuild and a daemon restart, since
+  static assets are embedded at compile time.
 - **Tests**: unit tests sit next to the module under test (`#[cfg(test)] mod tests`); integration tests that need a
   temp dir or a real config live in each crate's `tests/`, with shared fixtures in `tests/common/mod.rs`. A single test
   file is split by resource domain: `crates/server/tests/api/` separates processes, logs, monitoring, admin, files and

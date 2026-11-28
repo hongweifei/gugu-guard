@@ -25,7 +25,7 @@ export async function runCheck() {
 }
 
 /// 报告容器：有结论时列 finding，失败时只给一条错误级说明。
-export function renderReport(title, report, failure) {
+function renderReport(title, report, failure) {
     const list = $('db-report-list');
     clear(list);
     if (!report) {

@@ -8,7 +8,6 @@ import {
     setApiKey, setGroupFilter, setNode, setProcesses, setStatusFilter, setVersion, state,
 } from './core/state.js';
 import { confirmAction, initConfirm } from './ui/dialog.js';
-import { closeDrawer, initDrawer, openDrawer } from './ui/drawer.js';
 import { isUnauthorized, reportError } from './ui/report.js';
 import { toast } from './ui/toast.js';
 import { initSidebar, loadNodes, notifyNodeUnreachable, setActiveView } from './views/sidebar.js';
@@ -23,6 +22,7 @@ import { metricsActivate } from './panels/metrics.js';
 import { initAudit } from './views/audit.js';
 import { initTerminal } from './views/terminal.js';
 import { initUpdate, refreshUpdateBadge } from './panels/update.js';
+import { closeDrawer, initDrawer, openDrawer } from './panels/drawer.js';
 import { initFsPicker } from './forms/fs.js';
 import { initPrompt } from './ui/prompt.js';
 import { initFiles, filesReset } from './views/files/index.js';

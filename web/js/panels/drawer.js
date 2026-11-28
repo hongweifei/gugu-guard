@@ -1,7 +1,7 @@
-// 进程抽屉壳：开关、三个标签页、头部标识与操作。内容由 panels 各自渲染。
+// 进程抽屉壳：开关、三个标签页、头部标识与操作。内容由同层 panels 各自渲染。
 
-import { $ } from './dom.js';
-import { popOverlay, pushOverlay } from './overlay.js';
+import { $ } from '../ui/dom.js';
+import { popOverlay, pushOverlay } from '../ui/overlay.js';
 import { esc, statusMeta } from '../core/format.js';
 import { currentProcess, selectProcess, state, subscribe } from '../core/state.js';
 

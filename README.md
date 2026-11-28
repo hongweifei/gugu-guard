@@ -376,11 +376,13 @@ gugu-guard/
 │   │               # 内置终端、节点代理、文件传输、更新服务、静态资源
 │   └── cli/        # 命令行工具：客户端按命令域分模块，本地命令（daemon/install/check）就地处理
 ├── web/            # WebUI (无构建步骤，ES 模块直接内嵌进二进制)
-│   ├── index.html
+│   ├── index.html  # 页面骨架：六个视图 section、抽屉、浮层
 │   ├── css/        # tokens(设计令牌) / layout(骨架) / components(通用控件) / panels(面板) / views(视图专属)
-│   └── js/         # core(状态/接口/实时通道/格式化) · ui(基件/浮层栈/对话框/抽屉/提示)
-│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/文件/Web 服务/数据库) · panels(概览/日志/指标/审计/终端)
-│                   # forms(字段/动态行/健康检查/网络/告警/文件浏览/表单主体) · main(接线与启动)
+│   ├── tools/      # check.mjs：import 目标、分层、导出面与 DOM id 的静态检查
+│   └── js/         # core(状态/接口/实时通道/格式化) · ui(基件/浮层/对话框/抽屉/提示/错误上报)
+│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/主从骨架/文件/Web 服务/数据库/审计/终端)
+│                   # panels(概览/日志/指标/更新/进程抽屉) · forms(字段/动态行/健康检查/网络/告警/文件浏览/表单主体)
+│                   # main(接线与启动)
 ├── config.example.toml
 └── Cargo.toml      # Workspace 根配置
 ```
@@ -390,7 +392,11 @@ gugu-guard/
 - **依赖方向**：`core ← server ← cli`。core 不依赖 HTTP 概念；server 只做协议适配与装配；cli 只调用 HTTP 接口与本地文件。
 - **错误出口**：`crates/server/src/api/error.rs` 是 `GuguError` 到 HTTP 状态码的唯一映射，handler 与各子模块统一走 `failure` / `finish`，不各自决定状态码。
 - **启动门槛**：终端、文件写、Web 服务器写、数据库写四个开关共用 `crates/server/src/exposure.rs` 的判断与提示语，CLI 启动前按同一张表校验。
-- **前端分层**：`core → ui / views / panels / forms → main`。视图的 DOM 容器与侧栏文案只在 `web/js/views/registry.js` 登记，视图生命周期在 `main.js` 的 `VIEW_HOOKS` 挂接；视图级样式集中在 `web/css/views.css`。
+- **前端分层**：`core → ui → views / panels / forms → main`，高层可引用低层，反向引用由 `web/tools/check.mjs` 判失败。视图只读 `core` 的接口与状态，`main.js` 负责最后的装配与启动。
+- **视图登记**：导航顺序、标题、副标题、图标、顶栏工具、生命周期与节点可用性集中在 `web/js/views/registry.js`；侧栏渲染、标题栏与视图切换都读这一份，新增视图只改注册表与 `index.html` 里对应的 section。视图级样式集中在 `web/css/views.css`。
+- **主从视图**：左侧列表加右侧详情的视图用 `views/master.js` 的 `createMaster` 装配，`views/dbstack/` 把 store、list、detail、check、control、config、console、backup 按职责拆开，结构类名统一 `master-*`。
+- **错误上报**：`core/api.js` 只抛携带 `status` 与 `code` 的 `ApiError`，调用点一律走 `ui/report.js` 的 `reportError`；401 交给登录层处理，不重复弹出提示。
+- **前端检查**：`node web/tools/check.mjs` 校验 import 目标是否存在、依赖分层、导出面与 DOM id 四项，退出码非零即不通过。改动 `web/` 后需重新构建并重启守护进程才能看到效果，静态资源在编译期嵌入二进制。
 - **测试组织**：单元测试与被测模块同文件（`#[cfg(test)] mod tests`），需要临时目录或真实配置的集成测试放在各 crate 的 `tests/` 下，共享夹具放 `tests/common/mod.rs`。单个测试文件按资源域分文件：`crates/server/tests/api/` 下按进程、日志、监控、管理、文件、分组分域，`crates/core/src/tests/config/` 下按解析、校验、写回、路径、节点分文件，域内共享的装配放在同目录的 `support.rs` 或 `mod.rs`。
 
 ## 配置参考

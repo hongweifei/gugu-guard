@@ -14,7 +14,7 @@ import { toast } from '../../ui/toast.js';
 import { CLIP_KEY, store } from './store.js';
 import { join, parentOf } from './paths.js';
 import { clearPreview, open as openDirectory, openFile, reload, renderEntries } from './browse.js';
-import { isExistsError } from './transfer.js';
+import { isExistsError } from './transfer/index.js';
 
 /// 剪贴板只放在 sessionStorage：标签页刷新后仍可粘贴，关掉标签页即失效。
 export function readClipboard() {

@@ -1,14 +1,14 @@
 // 文件视图入口：装配事件、维护视图生命周期、驱动一次目录加载。
 //
 // 具体职责分散在同目录的模块里：路径与按钮在 paths.js，浏览与预览在 browse.js，
-// 上传下载在 transfer.js，条目操作在 ops.js，共享状态在 store.js。
+// 上传下载在 transfer/，条目操作在 ops.js，共享状态在 store.js。
 
 import { $ } from '../../ui/dom.js';
 
 import { hooks, rowActions, store } from './store.js';
 import * as browse from './browse.js';
 import * as ops from './ops.js';
-import * as transfer from './transfer.js';
+import * as transfer from './transfer/index.js';
 
 /// 绑定全部交互。行内动作在这里装配，浏览层因此不必 import 传输层与操作层。
 export function initFiles() {

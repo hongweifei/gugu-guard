@@ -9,7 +9,6 @@
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -17,7 +16,7 @@ use gugu_core::error::GuguError;
 use gugu_core::webstack::WebStack;
 use serde::{Deserialize, Serialize};
 
-use super::types::ApiError;
+use super::failure;
 use crate::state::AppState;
 
 pub(super) fn routes() -> Router<AppState> {
@@ -148,80 +147,4 @@ where
     tokio::task::spawn_blocking(move || job(&stack))
         .await
         .map_err(|error| GuguError::WebFailed(format!("Web 服务器操作被中断: {error}")))?
-}
-
-/// 启动门槛：打开写开关、监听非回环地址、又没有 API Key 时拒绝启动。
-///
-/// # Errors
-/// 返回人类可读的拒绝原因。
-pub fn check_exposure(
-    addr: std::net::IpAddr,
-    api_key: Option<&str>,
-    writable: bool,
-) -> Result<(), String> {
-    let has_key = api_key.is_some_and(|key| !key.trim().is_empty());
-    if !writable || addr.is_loopback() || has_key {
-        return Ok(());
-    }
-    Err(format!(
-        "已开启 Web 服务器管理写权限（daemon.webstack.write = true），但监听地址 {addr} 不是回环地址且未配置 API Key。\
-         写权限等于让能访问面板的人修改 nginx / Caddy 的配置并触发热载：请配置 daemon.api_key（或 GUGU_API_KEY），\
-         或只监听 127.0.0.1，或把 daemon.webstack.write 设为 false。"
-    ))
-}
-
-/// 统一的错误出口：状态码按错误类别给，正文保持一句话。
-fn failure(error: GuguError) -> Response {
-    let status = match &error {
-        GuguError::WebReadOnly | GuguError::WebPathDenied(_) => StatusCode::FORBIDDEN,
-        GuguError::NotFound(_) => StatusCode::NOT_FOUND,
-        GuguError::InvalidPath(_) => StatusCode::BAD_REQUEST,
-        GuguError::ConfigInvalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (status, Json(ApiError::new(error.to_string()))).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn errors_map_to_distinct_status_codes() {
-        assert_eq!(
-            failure(GuguError::WebReadOnly).status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            failure(GuguError::WebPathDenied("x".into())).status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            failure(GuguError::NotFound("x".into())).status(),
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(
-            failure(GuguError::InvalidPath("x".into())).status(),
-            StatusCode::BAD_REQUEST
-        );
-        assert_eq!(
-            failure(GuguError::ConfigInvalid("x".into())).status(),
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            failure(GuguError::WebFailed("x".into())).status(),
-            StatusCode::INTERNAL_SERVER_ERROR
-        );
-    }
-
-    #[test]
-    fn public_writable_binds_need_a_key() {
-        let public: std::net::IpAddr = "0.0.0.0".parse().expect("通配地址");
-        assert!(check_exposure(public, None, false).is_ok());
-        assert!(check_exposure(public, Some("secret"), true).is_ok());
-        let error = check_exposure(public, None, true).expect_err("应拒绝");
-        assert!(error.contains("webstack.write"), "{error}");
-        let loopback: std::net::IpAddr = "127.0.0.1".parse().expect("回环地址");
-        assert!(check_exposure(loopback, None, true).is_ok());
-    }
 }

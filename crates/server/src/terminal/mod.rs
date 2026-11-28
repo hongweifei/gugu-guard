@@ -7,9 +7,8 @@
 //! 监听非回环地址且未配置 API Key 时，CLI 会在启动阶段拒绝运行。
 //!
 //! 分工：本文件只放路由、常量与会话名额；会话循环在 [`session`]，PTY 与 shell
-//! 探测在 [`pty`]，同源校验在 [`origin`]，启动门槛在 [`exposure`]。
+//! 探测在 [`pty`]，同源校验在 [`origin`]，启动门槛在 [`crate::exposure`]。
 
-mod exposure;
 mod origin;
 mod pty;
 mod session;
@@ -27,8 +26,6 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use crate::state::AppState;
-
-pub use exposure::check_exposure;
 
 /// 同时打开的终端会话上限。
 pub const MAX_SESSIONS: usize = 4;

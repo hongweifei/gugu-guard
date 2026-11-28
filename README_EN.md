@@ -337,18 +337,36 @@ cgroup v2 hard limits on Linux and Job Object limits on Windows (see
 ```
 gugu-guard/
 ├── crates/
-│   ├── core/       # Core lib: config, process management, logging, health checks, metrics & exit journal, socket probes
-│   ├── server/     # Web server: REST API, WebSocket, auth, static files
-│   └── cli/        # Command line tool
+│   ├── core/       # Core lib: config (unknown-key warnings), process management (lifecycle/deps/resource caps/health
+│   │               # checks), logging (capture/parsing/rotation/search), metrics & exit journal, socket probes,
+│   │               # file management (scoped read/write, archive, chunked upload, extract, cross-node relay),
+│   │               # web server management, self-update, audit
+│   ├── server/     # Web server: REST API by resource, WebSocket, auth, audit middleware, built-in terminal,
+│   │               # node proxy, file transfer, update service, static assets
+│   └── cli/        # Command line tool: client split by command domain, local commands handled in place
 ├── web/            # WebUI (no build step, ES modules embedded into the binary)
 │   ├── index.html
-│   ├── css/        # tokens(design tokens) / layout(shell & views) / components(shared controls) / panels(panels & tables)
+│   ├── css/        # tokens(design tokens) / layout(shell) / components(shared controls) / panels(panels) / views(view-specific)
 │   └── js/         # core(state/API/live channel/formatting) · ui(primitives/overlay stack/dialog/drawer/toast)
-│                   # views(sidebar/topbar/stats/groups/process table/files/web servers) · panels(overview/logs/metrics/audit/terminal)
+│                   # views(registry/sidebar/topbar/stats/groups/process table/files/web servers) · panels(overview/logs/metrics/audit/terminal)
 │                   # forms(fields/dynamic rows/health/network/alerts/file browser/form body) · main(wiring & boot)
 ├── config.example.toml
 └── Cargo.toml      # Workspace root config
 ```
+
+## Development Conventions
+
+- **Dependency direction**: `core ← server ← cli`. Core holds no HTTP concepts; server only adapts the protocol and
+  wires modules; the CLI talks HTTP and local files.
+- **Single error outlet**: `crates/server/src/api/error.rs` maps `GuguError` to HTTP status codes; handlers and
+  submodules call `failure` / `finish` instead of picking a status code themselves.
+- **Startup gate**: the terminal, file-write and web-server-write switches share one check and one message in
+  `crates/server/src/exposure.rs`; the CLI validates the same three switches before starting.
+- **Frontend layering**: `core → ui / views / panels / forms → main`. View containers and sidebar copy live only in
+  `web/js/views/registry.js`, view lifecycles are attached in `VIEW_HOOKS` of `main.js`, and view-specific styles live
+  in `web/css/views.css`.
+- **Tests**: unit tests sit next to the module under test (`#[cfg(test)] mod tests`); integration tests that need a
+  temp dir or a real config live in each crate's `tests/`, with shared fixtures in `tests/common/mod.rs`.
 
 ## Configuration Reference
 

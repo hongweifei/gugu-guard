@@ -337,18 +337,29 @@ gugu add frontend -x "bun run dev" \
 gugu-guard/
 ├── .github/workflows/  # CI 门禁 (fmt/clippy/test) 与 tag 触发的绿色包发布
 ├── crates/
-│   ├── core/       # 核心库: 配置、进程管理、日志、健康检查、指标与退出历史、套接字探针
-│   ├── server/     # Web 服务: REST API、WebSocket、认证、静态文件
-│   └── cli/        # 命令行工具
+│   ├── core/       # 核心库：配置（含未知键告警）、进程管理（生命周期/依赖/资源硬限/健康检查）、
+│   │               # 日志（采集/结构化/轮转/检索）、指标与退出历史、套接字探针、
+│   │               # 文件管理（作用域/读写/打包/分片/解压/跨节点搬运）、Web 服务器管理、更新、审计
+│   ├── server/     # Web 服务：REST API（按资源分模块）、WebSocket、认证、审计中间件、
+│   │               # 内置终端、节点代理、文件传输、更新服务、静态资源
+│   └── cli/        # 命令行工具：客户端按命令域分模块，本地命令（daemon/install/check）就地处理
 ├── web/            # WebUI (无构建步骤，ES 模块直接内嵌进二进制)
 │   ├── index.html
-│   ├── css/        # tokens(设计令牌) / layout(骨架与视图) / components(通用控件) / panels(面板与表格细节)
+│   ├── css/        # tokens(设计令牌) / layout(骨架) / components(通用控件) / panels(面板) / views(视图专属)
 │   └── js/         # core(状态/接口/实时通道/格式化) · ui(基件/浮层栈/对话框/抽屉/提示)
-│                   # views(侧栏/顶栏/统计/分组/进程表格/文件/Web 服务) · panels(概览/日志/指标/审计/终端)
+│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/文件/Web 服务) · panels(概览/日志/指标/审计/终端)
 │                   # forms(字段/动态行/健康检查/网络/告警/文件浏览/表单主体) · main(接线与启动)
 ├── config.example.toml
 └── Cargo.toml      # Workspace 根配置
 ```
+
+## 开发约定
+
+- **依赖方向**：`core ← server ← cli`。core 不依赖 HTTP 概念；server 只做协议适配与装配；cli 只调用 HTTP 接口与本地文件。
+- **错误出口**：`crates/server/src/api/error.rs` 是 `GuguError` 到 HTTP 状态码的唯一映射，handler 与各子模块统一走 `failure` / `finish`，不各自决定状态码。
+- **启动门槛**：终端、文件写、Web 服务器写三个开关共用 `crates/server/src/exposure.rs` 的判断与提示语，CLI 启动前按同一张表校验。
+- **前端分层**：`core → ui / views / panels / forms → main`。视图的 DOM 容器与侧栏文案只在 `web/js/views/registry.js` 登记，视图生命周期在 `main.js` 的 `VIEW_HOOKS` 挂接；视图级样式集中在 `web/css/views.css`。
+- **测试组织**：单元测试与被测模块同文件（`#[cfg(test)] mod tests`），需要临时目录或真实配置的集成测试放在各 crate 的 `tests/` 下，共享夹具放 `tests/common/mod.rs`。
 
 ## 配置参考
 

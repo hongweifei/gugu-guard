@@ -1,14 +1,17 @@
 //! REST API：路由注册与共享辅助。子模块按资源划分 handler，
-//! 类型集中在 [`types`]，认证在 [`auth`]；对外仅暴露 [`routes`] 与 [`auth_middleware`]。
+//! 类型集中在 [`types`]，认证在 [`auth`]，错误出口在 [`error`]；
+//! 对外仅暴露 [`routes`] 与 [`auth_middleware`]。
 
 mod audit;
 mod auth;
+mod daemon;
+mod error;
 pub mod fs;
 mod groups;
 mod history;
 mod logs;
-mod misc;
 mod processes;
+mod stats;
 mod types;
 mod update;
 pub mod webstack;
@@ -21,6 +24,7 @@ use axum::{
 use crate::state::AppState;
 
 pub use auth::auth_middleware;
+pub(crate) use error::{failure, finish};
 
 // ── 路由注册 ──────────────────────────────────────────────
 
@@ -75,7 +79,7 @@ pub fn routes() -> Router<AppState> {
             get(history::process_exits),
         )
         .route("/api/v1/system", get(history::system_history))
-        .route("/api/v1/stats", get(misc::get_stats))
+        .route("/api/v1/stats", get(stats::get_stats))
         .route("/api/v1/groups", get(groups::list_groups))
         .route("/api/v1/groups/{group}", get(groups::get_group))
         .route("/api/v1/groups/{group}/start", post(groups::start_group))
@@ -84,30 +88,10 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/groups/{group}/restart",
             post(groups::restart_group),
         )
-        .route("/api/v1/reload", post(misc::reload_config))
-        .route("/api/v1/shutdown", post(misc::shutdown))
+        .route("/api/v1/reload", post(daemon::reload_config))
+        .route("/api/v1/shutdown", post(daemon::shutdown))
         .route("/api/v1/audit", get(audit::list_audit))
         .merge(fs::routes())
         .merge(update::routes())
         .merge(webstack::routes())
-}
-
-// ── 共享辅助 ──────────────────────────────────────────────
-
-pub(super) fn api_res(
-    result: gugu_core::Result<()>,
-    success_msg: &str,
-    error_status: axum::http::StatusCode,
-) -> axum::response::Response {
-    use axum::{http::StatusCode, response::IntoResponse, Json};
-    match result {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(types::ApiSuccess {
-                message: success_msg.to_string(),
-            }),
-        )
-            .into_response(),
-        Err(e) => (error_status, Json(types::ApiError::new(e.to_string()))).into_response(),
-    }
 }

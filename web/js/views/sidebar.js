@@ -4,14 +4,7 @@ import { $, clear, el } from '../ui/dom.js';
 import { hubApi } from '../core/api.js';
 import { setNodes, state, subscribe } from '../core/state.js';
 import { toast } from '../ui/toast.js';
-
-const VIEWS = {
-    processes: { title: '进程', sub: '受管进程的状态、资源与日志' },
-    files: { title: '文件', sub: '白名单目录内的浏览、预览与上传下载' },
-    web: { title: 'Web 服务', sub: 'nginx / OpenResty / Caddy 的实例、站点、校验与重载' },
-    audit: { title: '操作审计', sub: '谁在何时对哪个进程做了什么，写操作才记录' },
-    terminal: { title: '终端', sub: '本机 PTY 会话，关闭页面即结束' },
-};
+import { viewMeta } from './registry.js';
 
 let hooks = { onNodeChange: () => {}, onNavigate: () => {} };
 let activeView = 'processes';
@@ -63,7 +56,7 @@ export function setActiveView(view) {
         if (on) button.setAttribute('aria-current', 'page');
         else button.removeAttribute('aria-current');
     });
-    const meta = VIEWS[view] || VIEWS.processes;
+    const meta = viewMeta(view);
     $('view-title').textContent = meta.title;
     $('view-sub').textContent = meta.sub;
 }

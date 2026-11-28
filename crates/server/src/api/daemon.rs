@@ -1,4 +1,4 @@
-//! 杂项端点：统计概览与配置热重载。
+//! 守护进程自身的控制端点：配置热重载与优雅停止。
 
 use axum::{
     extract::State,
@@ -9,32 +9,13 @@ use axum::{
 
 use crate::state::AppState;
 
-use super::api_res;
-use super::types::{ApiError, ApiSuccess, StatsResponse};
+use super::finish;
+use super::types::{ApiError, ApiSuccess};
 
-pub(super) async fn get_stats(State(state): State<AppState>) -> impl IntoResponse {
-    use gugu_core::process::ProcessStatus;
-
-    let processes = state.manager.list_processes();
-    let total = processes.len();
-    let running = processes
-        .iter()
-        .filter(|p| matches!(p.status, ProcessStatus::Running))
-        .count();
-    let stopped = processes
-        .iter()
-        .filter(|p| matches!(p.status, ProcessStatus::Stopped))
-        .count();
-    let failed = processes
-        .iter()
-        .filter(|p| matches!(p.status, ProcessStatus::Failed(_)))
-        .count();
-    Json(StatsResponse::new(total, running, stopped, failed))
-}
-
-pub(super) async fn reload_config(State(state): State<AppState>) -> impl IntoResponse {
+/// 重新读取配置文件并应用到运行中的进程表。
+pub(super) async fn reload_config(State(state): State<AppState>) -> Response {
     let result = state.manager.reload_from_file().await;
-    api_res(result, "配置已重新加载", StatusCode::INTERNAL_SERVER_ERROR)
+    finish(result, "配置已重新加载")
 }
 
 /// 请求守护进程优雅停止（先停所有子进程，再退出）。

@@ -10,7 +10,8 @@ use gugu_core::audit::AuditEntry;
 use gugu_core::history::{ExitEvent, ExitStats, MetricPoint, TrafficPoint};
 use gugu_core::logs::{LogLevel, LogSearchReport, ParsedLine};
 use gugu_core::process::{LogEntry, LogStream};
-use serde::{Deserialize, Serialize};
+
+use super::types::{NodesResponse, UpdateSnapshot};
 
 pub(crate) fn print_status_table(processes: &[gugu_core::process::ProcessInfo]) {
     if processes.is_empty() {
@@ -97,38 +98,6 @@ pub(crate) fn print_list_table(processes: &[gugu_core::process::ProcessInfo]) {
     }
 
     println!("{table}");
-}
-
-/// `GET /api/v1/nodes` 的响应体。
-#[derive(Debug, Deserialize, Serialize)]
-pub(crate) struct NodesResponse {
-    #[serde(default)]
-    pub local_name: String,
-    #[serde(default)]
-    pub nodes: Vec<NodeRow>,
-}
-
-/// 节点表里的一行，字段与 `NodeView` 对齐。
-#[derive(Debug, Deserialize, Serialize)]
-pub(crate) struct NodeRow {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub url: Option<String>,
-    #[serde(default)]
-    pub local: bool,
-    #[serde(default)]
-    pub online: bool,
-    #[serde(default)]
-    pub latency_ms: Option<u64>,
-    #[serde(default)]
-    pub version: Option<String>,
-    #[serde(default)]
-    pub processes: usize,
-    #[serde(default)]
-    pub running: usize,
-    #[serde(default)]
-    pub last_error: Option<String>,
 }
 
 /// `gugu nodes`：本机与从节点的在线状态、延迟与负载概览。
@@ -315,36 +284,6 @@ fn format_rate(bytes_per_sec: f64) -> String {
     format!("{}/s", format_size(bytes_per_sec))
 }
 
-/// 历史接口的响应体：只声明 CLI 需要打印的字段。
-#[derive(Debug, Deserialize, Serialize)]
-pub(crate) struct HistoryResponse {
-    #[serde(default)]
-    pub points: Vec<MetricPoint>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub(crate) struct ExitsResponse {
-    #[serde(default)]
-    pub events: Vec<ExitEvent>,
-    pub stats: ExitStats,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub(crate) struct SystemResponse {
-    #[serde(default)]
-    pub latest: Option<TrafficPoint>,
-    #[serde(default)]
-    pub points: Vec<TrafficPoint>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub(crate) struct AuditResponse {
-    #[serde(default)]
-    pub entries: Vec<AuditEntry>,
-    #[serde(default)]
-    pub retention_days: i64,
-}
-
 pub(crate) fn print_history_table(name: &str, points: &[MetricPoint]) {
     if points.is_empty() {
         println!("进程 {name} 暂无指标记录（守护进程启动后每分钟采样一次）");
@@ -436,37 +375,6 @@ pub(crate) fn print_net_table(points: &[TrafficPoint], latest: Option<&TrafficPo
     }
     println!("{table}");
     println!("整机所有物理网卡合计（不含回环），非单进程口径");
-}
-
-/// `GET /api/v1/update` 的响应：只声明 CLI 会用到的字段。
-#[derive(Debug, Deserialize)]
-pub(crate) struct UpdateSnapshot {
-    pub current: String,
-    pub platform: String,
-    pub phase: String,
-    pub available: bool,
-    pub can_apply: bool,
-    pub message: Option<String>,
-    pub error: Option<String>,
-    pub checked_at: Option<String>,
-    pub latest: Option<UpdateRelease>,
-    pub config: UpdateSettings,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct UpdateRelease {
-    pub version: String,
-    pub notes: Option<String>,
-    pub page_url: Option<String>,
-    pub published_at: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct UpdateSettings {
-    pub auto: String,
-    pub check_hours: u64,
-    pub provider: String,
-    pub repo: String,
 }
 
 pub(crate) fn print_update(snapshot: &UpdateSnapshot) {
@@ -624,7 +532,7 @@ pub(crate) fn print_web_instances(instances: &[gugu_core::webstack::InstanceView
         } else {
             "已停止".to_string()
         };
-        let listening = ports(&item.listening);
+        let listening = join_ports(&item.listening);
         table.add_row(vec![
             Cell::new(&item.name),
             Cell::new(&item.engine),
@@ -668,7 +576,7 @@ pub(crate) fn print_web_detail(detail: &gugu_core::webstack::InstanceDetail) {
     };
     println!("  状态: {status}");
     if !view.listening.is_empty() {
-        println!("  监听: {}", ports(&view.listening));
+        println!("  监听: {}", join_ports(&view.listening));
     }
     if let Some(problem) = &view.problem {
         println!("  问题: {problem}");
@@ -717,12 +625,4 @@ pub(crate) fn print_web_check(report: &gugu_core::webstack::CheckReport) {
     if !report.output.is_empty() {
         println!("{}", report.output);
     }
-}
-
-fn ports(values: &[u16]) -> String {
-    values
-        .iter()
-        .map(u16::to_string)
-        .collect::<Vec<_>>()
-        .join(",")
 }

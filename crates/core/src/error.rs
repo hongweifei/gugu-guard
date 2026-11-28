@@ -25,6 +25,12 @@ pub enum GuguError {
     NotFound(String),
     #[error("{0}")]
     InvalidPath(String),
+    /// 请求参数不合法：正文说明哪个参数不行。用来把参数校验的字符串错误并进同一套出口。
+    #[error("{0}")]
+    BadRequest(String),
+    /// 服务端自身状态不满足请求：与请求内容无关，修好服务端才能成功。
+    #[error("{0}")]
+    Internal(String),
     #[error("文件管理处于只读模式：在 gugu.toml 里把 daemon.web.fs_write 设为 true 才能修改文件")]
     ReadOnly,
     /// Web 服务器实例的配置或重载被拒：写开关关闭。

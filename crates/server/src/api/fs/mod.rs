@@ -6,32 +6,30 @@
 
 mod archive;
 mod read;
+mod relay;
 mod session;
-mod transfer;
-mod transport;
 mod types;
 mod unpack;
+mod upload;
 mod write;
 
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use gugu_core::error::GuguError;
 use gugu_core::fs::Scope;
-use std::net::IpAddr;
 
-use super::types::ApiError;
+use super::failure;
 use crate::state::AppState;
 
 use archive::archive_fs;
 use read::{download_fs, read_fs};
+use relay::transfer_fs;
 use session::{abort_fs, begin_fs, chunk_fs, finish_fs, session_fs};
-use transfer::upload_fs;
-use transport::transfer_fs;
 use types::{FsRoots, FsSuccess, PathQuery};
 use unpack::extract_fs;
+use upload::upload_fs;
 use write::{copy_fs, mkdir_fs, remove_fs, rename_fs, touch_fs, write_fs};
 
 pub(super) fn routes() -> Router<AppState> {
@@ -107,35 +105,6 @@ where
         .map_err(|error| GuguError::InvalidPath(format!("文件操作被中断: {error}")))?
 }
 
-/// 启动门槛：开启写权限、监听非回环地址、又没有 API Key 时拒绝启动。
-///
-/// # Errors
-/// 返回人类可读的拒绝原因。
-pub fn check_exposure(addr: IpAddr, api_key: Option<&str>, writable: bool) -> Result<(), String> {
-    let has_key = api_key.is_some_and(|key| !key.trim().is_empty());
-    if !writable || addr.is_loopback() || has_key {
-        return Ok(());
-    }
-    Err(format!(
-        "已开启文件管理写权限（daemon.web.fs_write = true），但监听地址 {addr} 不是回环地址且未配置 API Key。\
-         写权限等于把文件系统交给任何能访问面板的人：请配置 daemon.api_key（或 GUGU_API_KEY），\
-         或只监听 127.0.0.1，或把 daemon.web.fs_write 设为 false。"
-    ))
-}
-
-/// 统一的错误出口：状态码按错误类别给，正文保持一句话。
-pub(super) fn failure(error: GuguError) -> Response {
-    let status = match &error {
-        GuguError::ReadOnly | GuguError::PathDenied(_) | GuguError::PathRefused(_) => {
-            StatusCode::FORBIDDEN
-        }
-        GuguError::NotFound(_) => StatusCode::NOT_FOUND,
-        GuguError::InvalidPath(_) => StatusCode::BAD_REQUEST,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (status, Json(ApiError::new(error.to_string()))).into_response()
-}
-
 pub(super) fn success(message: impl Into<String>, path: impl Into<String>) -> Response {
     Json(FsSuccess::new(message, path)).into_response()
 }
@@ -179,44 +148,6 @@ fn encode_component(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn loopback_or_keyed_binds_are_allowed() {
-        let loopback: IpAddr = "127.0.0.1".parse().expect("回环地址");
-        assert!(check_exposure(loopback, None, true).is_ok());
-        let public: IpAddr = "0.0.0.0".parse().expect("通配地址");
-        assert!(check_exposure(public, Some("secret"), true).is_ok());
-        assert!(
-            check_exposure(public, None, false).is_ok(),
-            "只读模式不做限制"
-        );
-    }
-
-    #[test]
-    fn public_writable_bind_without_a_key_is_rejected() {
-        let public: IpAddr = "192.168.1.10".parse().expect("内网地址");
-        let error = check_exposure(public, None, true).expect_err("应拒绝");
-        assert!(error.contains("fs_write"), "{error}");
-        let error = check_exposure(public, Some("  "), true).expect_err("空白 Key 不算配置");
-        assert!(error.contains("api_key"), "{error}");
-    }
-
-    #[test]
-    fn errors_map_to_distinct_status_codes() {
-        assert_eq!(failure(GuguError::ReadOnly).status(), StatusCode::FORBIDDEN);
-        assert_eq!(
-            failure(GuguError::NotFound("x".into())).status(),
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(
-            failure(GuguError::InvalidPath("x".into())).status(),
-            StatusCode::BAD_REQUEST
-        );
-        assert_eq!(
-            failure(GuguError::Io(std::io::Error::other("x"))).status(),
-            StatusCode::INTERNAL_SERVER_ERROR
-        );
-    }
 
     #[test]
     fn disposition_keeps_the_chinese_name_in_the_extended_field() {

@@ -687,71 +687,6 @@
     pointer-events: none;
 }
 
-/* ── 终端视图 ─────────────────────────────────────────── */
-.view-terminal {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    height: calc(100vh - var(--topbar-h));
-    padding-bottom: 16px;
-}
-
-.term-head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-
-.term-meta {
-    font-family: var(--mono);
-    font-size: .72rem;
-    color: var(--fg-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.term-actions {
-    margin-left: auto;
-}
-
-.term-body {
-    flex: 1;
-    min-height: 0;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--bg-raised);
-    overflow: hidden;
-}
-
-.term-body .xterm,
-.term-body .xterm-viewport {
-    height: 100%;
-}
-
-.term-body .xterm-viewport {
-    background: transparent !important;
-}
-
-/* 提示卡片限宽居中：终端未启用或不可用时，一屏说明就够，不铺满整个视图。 */
-.term-hint {
-    flex: 0 1 auto;
-    align-self: center;
-    width: 100%;
-    max-width: 660px;
-    margin-top: 32px;
-    padding: 20px 22px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--bg-raised);
-    color: var(--fg-2);
-    font-size: .84rem;
-    line-height: 1.65;
-    overflow-y: auto;
-}
-
 /* ── 响应式 ───────────────────────────────────────────── */
 @media (max-width: 1180px) {
     .stats {
@@ -821,9 +756,6 @@
         display: none;
     }
 
-    .view-terminal {
-        height: calc(100vh - 140px);
-    }
 }
 
 @media (max-width: 640px) {

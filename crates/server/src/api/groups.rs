@@ -2,15 +2,16 @@
 
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
+use gugu_core::error::GuguError;
 use gugu_core::process::ProcessInfo;
 
 use crate::state::AppState;
 
-use super::types::{ApiError, BatchResponse, BatchResult, GroupInfo};
+use super::failure;
+use super::types::{BatchResponse, BatchResult, GroupInfo};
 
 fn group_members<'a>(processes: &'a [ProcessInfo], group: &str) -> Vec<&'a ProcessInfo> {
     processes
@@ -21,7 +22,7 @@ fn group_members<'a>(processes: &'a [ProcessInfo], group: &str) -> Vec<&'a Proce
 
 /// 组不存在（无成员）时的统一响应。
 fn group_not_found() -> Response {
-    (StatusCode::NOT_FOUND, Json(ApiError::new("进程组未找到"))).into_response()
+    failure(GuguError::NotFound("进程组未找到".to_string()))
 }
 
 pub(super) async fn list_groups(State(state): State<AppState>) -> impl IntoResponse {

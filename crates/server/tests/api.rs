@@ -241,12 +241,12 @@ mod start_process {
     use super::*;
 
     #[tokio::test]
-    async fn returns_bad_request_for_unknown() {
+    async fn returns_not_found_for_unknown() {
         let resp = send_post(make_app(), "/api/v1/processes/nonexistent/start").await;
         assert_eq!(
             resp.status(),
-            StatusCode::BAD_REQUEST,
-            "不存在的进程应返回 400"
+            StatusCode::NOT_FOUND,
+            "不存在的进程应返回 404"
         );
     }
 }
@@ -257,12 +257,12 @@ mod stop_process {
     use super::*;
 
     #[tokio::test]
-    async fn returns_bad_request_for_unknown() {
+    async fn returns_not_found_for_unknown() {
         let resp = send_post(make_app(), "/api/v1/processes/nonexistent/stop").await;
         assert_eq!(
             resp.status(),
-            StatusCode::BAD_REQUEST,
-            "不存在的进程应返回 400"
+            StatusCode::NOT_FOUND,
+            "不存在的进程应返回 404"
         );
     }
 }
@@ -273,12 +273,12 @@ mod restart_process {
     use super::*;
 
     #[tokio::test]
-    async fn returns_bad_request_for_unknown() {
+    async fn returns_not_found_for_unknown() {
         let resp = send_post(make_app(), "/api/v1/processes/nonexistent/restart").await;
         assert_eq!(
             resp.status(),
-            StatusCode::BAD_REQUEST,
-            "不存在的进程应返回 400"
+            StatusCode::NOT_FOUND,
+            "不存在的进程应返回 404"
         );
     }
 }

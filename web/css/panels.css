@@ -459,28 +459,6 @@
     font-size: .74rem;
 }
 
-/* ── 终端提示 ─────────────────────────────────────────── */
-.term-hint-title {
-    margin-bottom: 8px;
-    color: var(--fg);
-    font-size: 1rem;
-    font-weight: 600;
-}
-
-.term-hint p {
-    max-width: 680px;
-    margin-bottom: 8px;
-}
-
-.term-hint code {
-    padding: 1px 6px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: var(--bg-sunken);
-    color: var(--info);
-    font-size: .8rem;
-}
-
 /* ── 窄屏下表列收缩 ───────────────────────────────────── */
 @media (max-width: 1280px) {
     .col-pid,

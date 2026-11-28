@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 代码组织
+
+- **单一错误出口** —— server 新增 `api/error.rs`：`GuguError` 到 HTTP 状态码的唯一映射，handler 与 fs / webstack 子模块统一走 `failure` / `finish`，删掉四处并列的出口与二十余处内联状态码。`GuguError` 增加 `BadRequest`（参数不合法）与 `Internal`（服务端自身状态）两个变体；启动未知进程此前混用 400，现统一返回 404
+- **启动门槛合一** —— 终端、文件写、Web 服务器写三处重复的暴露校验合并到 `server/src/exposure.rs`，判断条件与提示语各一份，提示语点名对应开关；CLI 启动前按同一张表校验三个开关
+- **模块重排** —— `api/misc.rs` 拆成 `stats.rs`（统计）与 `daemon.rs`（热重载、优雅停止）；`lib.rs` 的端口绑定与重试抽到 `bind.rs`；`api/fs/transfer.rs` 改名 `upload.rs`（整包上传）、`transport.rs` 改名 `relay.rs`（跨节点搬运），与各自的路由语义对齐
+- **CLI 分层** —— 响应体契约迁到 `client/types.rs`；`run_client` 的分支按域拆到 `client/commands.rs`（进程与运维）与 `client/update.rs`（检查、应用与等待重启），四个动作命令共用 `post_action`；重复的端口拼接函数合并为一个
+- **前端** —— 视图的 DOM 容器与侧栏文案合并到 `views/registry.js`，`main.js` 的视图生命周期改为注册表驱动，新增视图只改一处；`views/files.js` 按职责拆为 `files/{index,store,paths,browse,transfer,ops}.js`；新增 `css/views.css`，文件管理、Web 服务与终端三个视图的样式从 components / layout / panels 迁出
+- **工作区元数据** —— 三个 crate 的 `[package]` 继承 `license` 与 `rust-version`，`rust-version` 按代码实际使用的 API 定为 1.87；删除未使用的 `tokio-stream` 依赖
+- **文档** —— README 与 README_EN 的项目结构段补齐文件管理、Web 服务器、更新、审计、资源硬限与 `views.css`；新增「开发约定」一节，写明依赖方向、错误出口、启动门槛、前端分层与测试组织
+
 ### Web 服务器管理（nginx / OpenResty / Caddy）
 
 - **实例与站点** —— `[daemon.webstack.instances]` 登记实例的二进制、主配置与（仅 Caddy）管理接口地址；一个都没登记时按常见安装位置与 PATH 自动发现，只读能力零配置可用。列表给出引擎、版本（缓存 60 秒）、运行状态、PID、监听端口与站点数；配置项缺二进制、缺配置或重名只记进 `problems`，不阻断守护进程启动

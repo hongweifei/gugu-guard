@@ -1,21 +1,23 @@
 //! CLI 客户端：连接守护进程 HTTP API，分发子命令并输出结果。
 //!
 //! 传输与输出分开：本文件只管请求（含 `--node` 的代理路径改写）与错误口径，
-//! 表格、日志行与格式化在 [`output`]。
+//! 表格、日志行与格式化在 [`output`]，响应体形状在 [`types`]；
+//! 各命令域按职责分文件：[`commands`] 进程与运维、[`update`] 更新、
+//! [`fs`] 文件管理、[`web`] Web 服务器。
 
+mod commands;
 mod fs;
 mod output;
+mod types;
+mod update;
 mod web;
 
 use anyhow::{Context, Result};
 use gugu_core::config::{AppConfig, DEFAULT_BIND_ADDR, DEFAULT_PORT, LOCALHOST};
-use gugu_core::logs::{LogEncoding, LogSearchReport};
 use gugu_core::net::{encode_path_segment, node_path_segment};
-use gugu_core::process::LogEntry;
-use std::collections::HashMap;
 use std::path::Path;
 
-use crate::Commands;
+pub(crate) use crate::Commands;
 
 struct ApiHelper<'a> {
     client: &'a reqwest::Client,
@@ -139,218 +141,11 @@ pub(crate) async fn run_client(
         Commands::Nodes { json } => {
             // 节点表是中心节点自己的概念，不受 --node 影响。
             let hub = ApiHelper::new(&client, server_url, api_key, None)?;
-            let body: output::NodesResponse = get_json(&hub, "/api/v1/nodes").await?;
+            let body: types::NodesResponse = get_json(&hub, "/api/v1/nodes").await?;
             if *json {
                 println!("{}", serde_json::to_string_pretty(&body)?);
             } else {
                 output::print_nodes_table(&body);
-            }
-        }
-
-        Commands::Status { json } => {
-            let processes: Vec<gugu_core::process::ProcessInfo> =
-                get_json(&api, "/api/v1/processes").await?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&processes)?);
-            } else {
-                output::print_status_table(&processes);
-            }
-        }
-
-        Commands::List { json } => {
-            let processes: Vec<gugu_core::process::ProcessInfo> =
-                get_json(&api, "/api/v1/processes").await?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&processes)?);
-            } else {
-                output::print_list_table(&processes);
-            }
-        }
-
-        Commands::Start { name } => {
-            let resp = api
-                .post(&format!("/api/v1/processes/{name}/start"))
-                .send()
-                .await?;
-            print_api_response(resp).await?;
-        }
-
-        Commands::Stop { name } => {
-            let resp = api
-                .post(&format!("/api/v1/processes/{name}/stop"))
-                .send()
-                .await?;
-            print_api_response(resp).await?;
-        }
-
-        Commands::Restart { name } => {
-            let resp = api
-                .post(&format!("/api/v1/processes/{name}/restart"))
-                .send()
-                .await?;
-            print_api_response(resp).await?;
-        }
-
-        Commands::Add { name, opts } => {
-            let mut env_map = HashMap::new();
-            for e in &opts.env {
-                if let Some((k, v)) = e.split_once('=') {
-                    env_map.insert(k.to_string(), v.to_string());
-                }
-            }
-            let log_format = match opts.log_format.as_deref() {
-                None => None,
-                Some(raw) => Some(parse_log_format(raw)?),
-            };
-            let encoding = opts
-                .encoding
-                .as_deref()
-                .map(|raw| raw.parse::<LogEncoding>().map_err(anyhow::Error::msg))
-                .transpose()?;
-            let body = serde_json::json!({
-                "command": opts.command,
-                "args": opts.args,
-                "working_dir": opts.dir,
-                "env": env_map,
-                "auto_start": !opts.no_auto_start,
-                "auto_restart": !opts.no_auto_restart,
-                "max_restarts": opts.max_restarts,
-                "restart_delay_secs": opts.restart_delay,
-                "stop_timeout_secs": opts.stop_timeout,
-                "stdout_log": opts.stdout_log,
-                "stderr_log": opts.stderr_log,
-                "log_format": log_format,
-                "encoding": encoding,
-                "cpu_max": opts.cpu_max,
-                "memory_max": opts.memory_max,
-                "pids_max": opts.pids_max,
-                "listen_ports": opts.port,
-                "port_check": !opts.no_port_check,
-                "ready_timeout_secs": opts.ready_timeout,
-                "start_now": opts.start,
-            });
-            let resp = api
-                .post(&format!("/api/v1/processes/{name}"))
-                .json(&body)
-                .send()
-                .await?;
-            print_api_response(resp).await?;
-        }
-
-        Commands::Remove { name } => {
-            let resp = api
-                .delete(&format!("/api/v1/processes/{name}"))
-                .send()
-                .await?;
-            print_api_response(resp).await?;
-        }
-
-        Commands::Logs {
-            name,
-            lines,
-            level,
-            query,
-            stream,
-            file,
-            budget_mb,
-            limit,
-        } => {
-            let mut params: Vec<(&str, String)> = Vec::new();
-            if let Some(raw) = level {
-                params.push(("level", raw.clone()));
-            }
-            if let Some(raw) = query {
-                params.push(("q", raw.clone()));
-            }
-            if let Some(raw) = stream {
-                params.push(("stream", raw.clone()));
-            }
-
-            if *file {
-                params.push(("limit", limit.to_string()));
-                params.push(("budget_mb", budget_mb.to_string()));
-                let url = format!(
-                    "/api/v1/processes/{name}/logs/search?{}",
-                    query_string(&params)
-                );
-                let report: LogSearchReport = get_json(&api, &url).await?;
-                output::print_log_report(&report);
-            } else {
-                params.push(("lines", lines.to_string()));
-                let url = format!("/api/v1/processes/{name}/logs?{}", query_string(&params));
-                let logs: Vec<LogEntry> = get_json(&api, &url).await?;
-                output::print_log_entries(&logs);
-            }
-        }
-
-        Commands::History {
-            name,
-            minutes,
-            json,
-        } => {
-            let body: output::HistoryResponse = get_json(
-                &api,
-                &format!("/api/v1/processes/{name}/history?minutes={minutes}"),
-            )
-            .await?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&body)?);
-            } else {
-                output::print_history_table(name, &body.points);
-            }
-        }
-
-        Commands::Exits {
-            name,
-            minutes,
-            limit,
-            json,
-        } => {
-            let body: output::ExitsResponse = get_json(
-                &api,
-                &format!("/api/v1/processes/{name}/exits?minutes={minutes}&limit={limit}"),
-            )
-            .await?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&body)?);
-            } else {
-                output::print_exits(name, &body.events, &body.stats);
-            }
-        }
-
-        Commands::Net { minutes, json } => {
-            let body: output::SystemResponse =
-                get_json(&api, &format!("/api/v1/system?minutes={minutes}")).await?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&body)?);
-            } else {
-                output::print_net_table(&body.points, body.latest.as_ref());
-            }
-        }
-
-        Commands::Audit {
-            limit,
-            action,
-            failed,
-            since,
-            json,
-        } => {
-            let mut params: Vec<(&str, String)> = vec![("limit", limit.to_string())];
-            if let Some(action) = action {
-                params.push(("action", action.clone()));
-            }
-            if *failed {
-                params.push(("ok", "false".to_string()));
-            }
-            if *since > 0 {
-                params.push(("since_minutes", since.to_string()));
-            }
-            let body: output::AuditResponse =
-                get_json(&api, &format!("/api/v1/audit?{}", query_string(&params))).await?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&body)?);
-            } else {
-                output::print_audit(&body.entries, body.retention_days);
             }
         }
 
@@ -359,52 +154,12 @@ pub(crate) async fn run_client(
             version,
             no_wait,
         } => {
-            let resp = api.post("/api/v1/update/check").send().await?;
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            if !status.is_success() {
-                return Err(api_error(status, &text));
-            }
-            let snapshot: output::UpdateSnapshot =
-                serde_json::from_str(&text).context("解析 /api/v1/update/check 的响应失败")?;
-            output::print_update(&snapshot);
-            if *check || !snapshot.available {
-                return Ok(());
-            }
-            if !snapshot.can_apply {
-                anyhow::bail!("当前环境无法一键更新，请到发布页手动下载");
-            }
-
-            let target = version.clone().or_else(|| {
-                snapshot
-                    .latest
-                    .as_ref()
-                    .map(|release| release.version.clone())
-            });
-            let resp = api
-                .post("/api/v1/update/apply")
-                .json(&serde_json::json!({ "version": target }))
-                .send()
-                .await?;
-            print_api_response(resp).await?;
-            if *no_wait {
-                return Ok(());
-            }
-            wait_for_new_version(&api, &snapshot.current, target.as_deref()).await?;
+            update::run(&api, *check, version.as_deref(), *no_wait).await?;
         }
 
-        Commands::Fs { action } => {
-            fs::dispatch(&api, action).await?;
-        }
+        Commands::Fs { action } => fs::dispatch(&api, action).await?,
 
-        Commands::Web { action } => {
-            web::dispatch(&api, action).await?;
-        }
-
-        Commands::Reload => {
-            let resp = api.post("/api/v1/reload").send().await?;
-            print_api_response(resp).await?;
-        }
+        Commands::Web { action } => web::dispatch(&api, action).await?,
 
         // main 只把客户端命令交给这里；本地命令在 main 里就地处理。
         Commands::Run
@@ -415,43 +170,17 @@ pub(crate) async fn run_client(
         | Commands::Daemon { .. } => {
             anyhow::bail!("本地命令不应进入客户端分发")
         }
+
+        rest => commands::dispatch(&api, rest).await?,
     }
 
     Ok(())
 }
 
-/// 更新后守护进程会自行重启：轮询到新版本上线，或一直连不上直到超时。
-async fn wait_for_new_version(
-    api: &ApiHelper<'_>,
-    previous: &str,
-    expected: Option<&str>,
-) -> Result<()> {
-    println!("正在等待守护进程重启...");
-    for _ in 0..60 {
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        let Ok(resp) = api.get("/api/v1/node").send().await else {
-            continue;
-        };
-        if !resp.status().is_success() {
-            continue;
-        }
-        let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        let version = body
-            .get("version")
-            .and_then(|version| version.as_str())
-            .unwrap_or_default();
-        let matched = match expected {
-            Some(want) => version == want,
-            None => !version.is_empty() && version != previous,
-        };
-        if matched {
-            println!("更新完成，当前版本 {version}");
-            return Ok(());
-        }
-    }
-    anyhow::bail!(
-        "等待超时：守护进程未在两分钟内以新版本上线，请查看 log_dir 与暂存目录的 apply.log"
-    )
+/// 一个不带请求体的动作：POST 后统一打印服务端那句话。
+async fn post_action(api: &ApiHelper<'_>, path: &str) -> Result<()> {
+    let resp = api.post(path).send().await?;
+    print_api_response(resp).await
 }
 
 /// 取一个 JSON 接口的响应体；非 2xx 时把服务端的一句话错误带出来

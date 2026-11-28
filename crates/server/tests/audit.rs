@@ -78,7 +78,7 @@ async fn records_a_failed_start_with_client_and_detail() {
     let (app, _audit) = build_app(dir.path(), None);
 
     let (status, _) = send(app, write_request("POST", "/api/v1/processes/ghost/start")).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::NOT_FOUND);
 
     // 换一个新的 store 实例读同一份落盘文件，验证重启后仍可查询
     let (audit_app, _) = build_app(dir.path(), None);
@@ -98,7 +98,7 @@ async fn records_a_failed_start_with_client_and_detail() {
     let entry = &body.entries[0];
     assert_eq!(entry.action, "process.start");
     assert_eq!(entry.target.as_deref(), Some("ghost"));
-    assert_eq!(entry.status, 400);
+    assert_eq!(entry.status, 404);
     assert!(!entry.ok);
     assert_eq!(entry.client, "10.0.0.1:5678");
     assert_eq!(entry.user_agent.as_deref(), Some(CLI_AGENT));

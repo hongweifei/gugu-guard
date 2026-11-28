@@ -12,6 +12,7 @@ import { confirmAction, initConfirm } from './ui/dialog.js';
 import { closeDrawer, initDrawer, openDrawer } from './ui/drawer.js';
 import { toast } from './ui/toast.js';
 import { initSidebar, loadNodes, notifyNodeUnreachable, setActiveView } from './views/sidebar.js';
+import { VIEWS } from './views/registry.js';
 import { focusSearch, initToolbar } from './views/toolbar.js';
 import { initStats } from './views/stats.js';
 import { initGroups } from './views/groups.js';
@@ -24,20 +25,20 @@ import { initTerminal, terminalActivate, terminalDeactivate } from './panels/ter
 import { initUpdate, refreshUpdateBadge } from './panels/update.js';
 import { initFsPicker } from './forms/fs.js';
 import { initPrompt } from './ui/prompt.js';
-import { initFiles, filesActivate, filesDeactivate, filesReset } from './views/files.js';
+import { initFiles, filesActivate, filesDeactivate, filesReset } from './views/files/index.js';
 import { initWebstack, webstackActivate, webstackReset } from './views/webstack.js';
 import { initProcessForm, openProcessForm } from './forms/process.js';
 
-const VIEWS = {
-    processes: 'view-processes',
-    files: 'view-files',
-    web: 'view-web',
-    audit: 'view-audit',
-    terminal: 'view-terminal',
-};
-
 /// 顶栏里只对进程视图有意义的控件。
 const PROCESS_ONLY = ['search-box', 'btn-refresh', 'btn-add'];
+
+/// 视图生命周期：进入时激活，离开时收尾；没有 leave 的视图离开时不需要处理。
+const VIEW_HOOKS = {
+    audit: { enter: () => auditActivate() },
+    files: { enter: () => filesActivate(), leave: () => filesDeactivate() },
+    web: { enter: () => webstackActivate() },
+    terminal: { enter: () => terminalActivate(), leave: () => terminalDeactivate() },
+};
 
 let view = 'processes';
 let booted = false;
@@ -160,8 +161,8 @@ function navigate(next) {
         return;
     }
     view = next;
-    for (const [name, id] of Object.entries(VIEWS)) {
-        show($(id), name === next);
+    for (const [name, meta] of Object.entries(VIEWS)) {
+        show($(meta.dom), name === next);
     }
     for (const id of PROCESS_ONLY) {
         show($(id), next === 'processes');
@@ -169,17 +170,9 @@ function navigate(next) {
     if (next !== 'processes') closeDrawer();
     setActiveView(next);
 
-    if (next === 'audit') auditActivate();
-    if (next === 'files') {
-        filesActivate();
-    } else {
-        filesDeactivate();
-    }
-    if (next === 'web') webstackActivate();
-    if (next === 'terminal') {
-        terminalActivate();
-    } else {
-        terminalDeactivate();
+    for (const [name, hooks] of Object.entries(VIEW_HOOKS)) {
+        if (name === next) hooks.enter?.();
+        else hooks.leave?.();
     }
 }
 

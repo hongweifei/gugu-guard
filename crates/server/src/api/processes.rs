@@ -6,11 +6,12 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use gugu_core::error::GuguError;
 
 use crate::state::AppState;
 
-use super::api_res;
-use super::types::{ApiError, ApiSuccess, CreateProcessRequest};
+use super::types::{ApiSuccess, CreateProcessRequest};
+use super::{failure, finish};
 
 pub(super) async fn list_processes(State(state): State<AppState>) -> impl IntoResponse {
     Json(state.manager.list_processes())
@@ -22,7 +23,7 @@ pub(super) async fn get_process(
 ) -> Response {
     match state.manager.get_process_info(&name) {
         Some(info) => Json(Some(info)).into_response(),
-        None => (StatusCode::NOT_FOUND, Json(ApiError::new("进程未找到"))).into_response(),
+        None => failure(GuguError::NotFound("进程未找到".to_string())),
     }
 }
 
@@ -40,7 +41,7 @@ pub(super) async fn create_process(
             }),
         )
             .into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(ApiError::new(e.to_string()))).into_response(),
+        Err(error) => failure(error),
     }
 }
 
@@ -54,7 +55,7 @@ pub(super) async fn update_process(
         .manager
         .update_process(&name, config, new_name, false)
         .await;
-    api_res(result, "进程已更新", StatusCode::BAD_REQUEST)
+    finish(result, "进程已更新")
 }
 
 pub(super) async fn delete_process(
@@ -62,7 +63,7 @@ pub(super) async fn delete_process(
     Path(name): Path<String>,
 ) -> Response {
     let result = state.manager.remove_process(&name).await;
-    api_res(result, "进程已移除", StatusCode::NOT_FOUND)
+    finish(result, "进程已移除")
 }
 
 pub(super) async fn get_process_config(
@@ -71,8 +72,8 @@ pub(super) async fn get_process_config(
 ) -> Response {
     match state.manager.get_process_config(&name).await {
         Ok(Some(config)) => Json(config).into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, Json(ApiError::new("进程未找到"))).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, Json(ApiError::new(e.to_string()))).into_response(),
+        Ok(None) => failure(GuguError::NotFound("进程未找到".to_string())),
+        Err(error) => failure(error),
     }
 }
 
@@ -81,7 +82,7 @@ pub(super) async fn start_process(
     Path(name): Path<String>,
 ) -> Response {
     let result = state.manager.start_process(&name).await;
-    api_res(result, "进程已启动", StatusCode::BAD_REQUEST)
+    finish(result, "进程已启动")
 }
 
 pub(super) async fn stop_process(
@@ -89,7 +90,7 @@ pub(super) async fn stop_process(
     Path(name): Path<String>,
 ) -> Response {
     let result = state.manager.stop_process(&name).await;
-    api_res(result, "进程已停止", StatusCode::BAD_REQUEST)
+    finish(result, "进程已停止")
 }
 
 pub(super) async fn restart_process(
@@ -97,7 +98,7 @@ pub(super) async fn restart_process(
     Path(name): Path<String>,
 ) -> Response {
     let result = state.manager.restart_process(&name).await;
-    api_res(result, "进程已重启", StatusCode::BAD_REQUEST)
+    finish(result, "进程已重启")
 }
 
 pub(super) async fn check_health(
@@ -110,6 +111,6 @@ pub(super) async fn check_health(
             "message": if healthy { "健康检查通过" } else { "健康检查失败" }
         }))
         .into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(ApiError::new(e.to_string()))).into_response(),
+        Err(error) => failure(error),
     }
 }

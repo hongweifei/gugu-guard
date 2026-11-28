@@ -5,14 +5,16 @@
 
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use chrono::Utc;
+use gugu_core::error::GuguError;
 use serde::Deserialize;
 
 use crate::state::AppState;
+
+use super::failure;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct RangeQuery {
@@ -48,11 +50,7 @@ pub(super) async fn process_history(
     Query(query): Query<RangeQuery>,
 ) -> Response {
     if state.manager.get_process_info(&name).is_none() {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(super::types::ApiError::new("进程未找到")),
-        )
-            .into_response();
+        return failure(GuguError::NotFound("进程未找到".to_string()));
     }
     let minutes = clamp_minutes(query.minutes);
     let points = state.manager.history().process_points(&name, minutes);
@@ -70,11 +68,7 @@ pub(super) async fn process_exits(
     Query(query): Query<ExitQuery>,
 ) -> Response {
     let Some(info) = state.manager.get_process_info(&name) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(super::types::ApiError::new("进程未找到")),
-        )
-            .into_response();
+        return failure(GuguError::NotFound("进程未找到".to_string()));
     };
     let minutes = clamp_minutes(query.minutes);
     let limit = query.limit.clamp(1, 200);

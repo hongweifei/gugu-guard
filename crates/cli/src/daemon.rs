@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use gugu_core::config::AppConfig;
+use gugu_server::exposure::Surface;
 use std::io::IsTerminal;
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
@@ -236,10 +237,14 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .next()
         .context(format!("地址没有可用结果: {addr_str}"))?;
 
-    // 终端等于把 shell 交给任何能打开面板的人：对外监听时必须有 Key。
+    // 终端、文件写、Web 服务器写都会把系统交给能访问面板的人：对外监听时必须有 Key。
     // 放在日志、PID 与 manager 之前，配置不安全就干净退出，不留下半启动状态。
-    if config.daemon.web.terminal {
-        gugu_server::terminal::check_exposure(addr.ip(), api_key.as_deref())
+    for (enabled, surface) in [
+        (config.daemon.web.terminal, Surface::Terminal),
+        (config.daemon.web.fs_write, Surface::FsWrite),
+        (config.daemon.webstack.write, Surface::WebstackWrite),
+    ] {
+        gugu_server::exposure::check(addr.ip(), api_key.as_deref(), enabled, surface)
             .map_err(anyhow::Error::msg)?;
     }
     // 文件浏览白名单的条目必须是具体目录，空条目等于放开整份配置目录。

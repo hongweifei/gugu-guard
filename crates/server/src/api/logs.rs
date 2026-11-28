@@ -6,12 +6,13 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use gugu_core::error::GuguError;
 use gugu_core::process::LogStream;
 
 use crate::state::AppState;
 
-use super::api_res;
-use super::types::{ApiError, LogQueryParams};
+use super::types::LogQueryParams;
+use super::{failure, finish};
 
 pub(super) async fn get_logs(
     State(state): State<AppState>,
@@ -20,13 +21,11 @@ pub(super) async fn get_logs(
 ) -> Response {
     let query = match params.live_query() {
         Ok(query) => query,
-        Err(message) => {
-            return (StatusCode::BAD_REQUEST, Json(ApiError::new(message))).into_response()
-        }
+        Err(message) => return failure(GuguError::BadRequest(message)),
     };
     match state.manager.get_process_logs(&name, query).await {
         Ok(logs) => Json(logs).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, Json(ApiError::new(e.to_string()))).into_response(),
+        Err(error) => failure(error),
     }
 }
 
@@ -38,9 +37,7 @@ pub(super) async fn search_logs(
 ) -> Response {
     let query = match params.search_query() {
         Ok(query) => query,
-        Err(message) => {
-            return (StatusCode::BAD_REQUEST, Json(ApiError::new(message))).into_response()
-        }
+        Err(message) => return failure(GuguError::BadRequest(message)),
     };
     let budget = params.budget_bytes();
     match state
@@ -49,7 +46,7 @@ pub(super) async fn search_logs(
         .await
     {
         Ok(report) => Json(report).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, Json(ApiError::new(e.to_string()))).into_response(),
+        Err(error) => failure(error),
     }
 }
 
@@ -58,7 +55,7 @@ pub(super) async fn clear_logs(
     Path(name): Path<String>,
 ) -> Response {
     let result = state.manager.clear_process_logs(&name).await;
-    api_res(result, "日志已清空", StatusCode::NOT_FOUND)
+    finish(result, "日志已清空")
 }
 
 pub(super) async fn download_logs(
@@ -68,9 +65,7 @@ pub(super) async fn download_logs(
 ) -> Response {
     let query = match params.live_query() {
         Ok(query) => query,
-        Err(message) => {
-            return (StatusCode::BAD_REQUEST, Json(ApiError::new(message))).into_response()
-        }
+        Err(message) => return failure(GuguError::BadRequest(message)),
     };
     match state.manager.get_process_logs(&name, query).await {
         Ok(logs) => {
@@ -97,6 +92,6 @@ pub(super) async fn download_logs(
             )
                 .into_response()
         }
-        Err(e) => (StatusCode::NOT_FOUND, Json(ApiError::new(e.to_string()))).into_response(),
+        Err(error) => failure(error),
     }
 }

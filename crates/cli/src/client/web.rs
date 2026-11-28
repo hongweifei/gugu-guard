@@ -2,17 +2,14 @@
 //!
 //! 校验与重载都走服务端：项目里只有一个地方能执行这两个命令，CLI 不自己起进程。
 
-use std::io::Read;
-use std::path::Path;
-
-use anyhow::{Context, Result};
+use anyhow::Result;
 use gugu_core::net::encode_path_segment;
 use gugu_core::webstack::{
     CheckReport, ConfigFile, ConfigSaved, InstanceDetail, InstanceView, Parse,
 };
 use serde::Deserialize;
 
-use super::{get_json, ApiHelper};
+use super::{get_json, put_json_body, read_content, ApiHelper};
 use crate::WebAction;
 
 /// 列表响应，形状与 `GET /api/v1/webstack` 对齐。
@@ -93,18 +90,8 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &WebAction) -> Result<
         WebAction::Save { name, path, file } => {
             let content = read_content(file.as_deref())?;
             let body = serde_json::json!({ "content": content, "path": path });
-            let resp = api
-                .request(reqwest::Method::PUT, &format!("{}/config", item_path(name)))
-                .json(&body)
-                .send()
-                .await
-                .context("无法连接到守护进程")?;
-            if !resp.status().is_success() {
-                let status = resp.status();
-                let text = resp.text().await.unwrap_or_default();
-                return Err(super::api_error(status, &text));
-            }
-            let saved: ConfigSaved = resp.json().await.context("解析保存结果失败")?;
+            let saved: ConfigSaved =
+                put_json_body(api, &format!("{}/config", item_path(name)), &body).await?;
             println!("已保存 {}（备份 {}）", saved.path, saved.backup);
             print!("{}", saved.check.output);
             if !saved.check.output.ends_with('\n') && !saved.check.output.is_empty() {
@@ -118,23 +105,4 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &WebAction) -> Result<
 
 fn item_path(name: &str) -> String {
     format!("/api/v1/webstack/{}", encode_path_segment(name))
-}
-
-/// 保存内容来源：`--file` 指到本地文件，缺省从标准输入读。
-fn read_content(file: Option<&Path>) -> Result<String> {
-    match file {
-        Some(path) => {
-            std::fs::read_to_string(path).with_context(|| format!("读取 {} 失败", path.display()))
-        }
-        None => {
-            let mut buffer = String::new();
-            std::io::stdin()
-                .read_to_string(&mut buffer)
-                .context("读取标准输入失败")?;
-            if buffer.is_empty() {
-                anyhow::bail!("标准输入没有内容：用 --file 指定文件，或把配置从管道送进来");
-            }
-            Ok(buffer)
-        }
-    }
 }

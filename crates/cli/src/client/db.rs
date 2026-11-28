@@ -5,7 +5,8 @@
 
 use anyhow::Result;
 use gugu_core::dbstack::{
-    BackupFile, BackupOutcome, CheckReport, ConfigFile, InstanceDetail, InstanceView, QueryResult,
+    BackupFile, BackupOutcome, CheckReport, ConfigFile, ConfigSaved, InstanceDetail, InstanceView,
+    QueryResult,
 };
 use gugu_core::net::encode_path_segment;
 use serde::Deserialize;
@@ -134,6 +135,40 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &DbAction) -> Result<(
             let body = serde_json::json!({ "file": file });
             let message: Message =
                 super::post_json_body(api, &format!("{}/restore", item_path(name)), &body).await?;
+            println!("{}", message.message);
+        }
+
+        DbAction::Save { name, path, file } => {
+            let content = super::read_content(file.as_deref())?;
+            let body = serde_json::json!({ "content": content, "path": path });
+            let saved: ConfigSaved =
+                super::put_json_body(api, &format!("{}/config", item_path(name)), &body).await?;
+            println!("已保存 {}（备份 {}）", saved.path, saved.backup);
+            println!("配置在实例重启后生效；重启用 gugu db reload {name}");
+            super::output::print_db_findings(&saved.findings);
+        }
+
+        DbAction::Start { name } => {
+            let message: Message =
+                super::post_json(api, &format!("{}/start", item_path(name))).await?;
+            println!("{}", message.message);
+        }
+
+        DbAction::Stop { name } => {
+            let message: Message =
+                super::post_json(api, &format!("{}/stop", item_path(name))).await?;
+            println!("{}", message.message);
+        }
+
+        DbAction::Restart { name } => {
+            let message: Message =
+                super::post_json(api, &format!("{}/restart", item_path(name))).await?;
+            println!("{}", message.message);
+        }
+
+        DbAction::Reload { name } => {
+            let message: Message =
+                super::post_json(api, &format!("{}/reload", item_path(name))).await?;
             println!("{}", message.message);
         }
 

@@ -981,6 +981,39 @@
     white-space: pre-wrap;
 }
 
+/* 配置编辑：与预览同高，等宽字体，避免改配置时行宽跳动。 */
+.db-config-editor {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 260px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--bg-sunken);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: .78rem;
+    line-height: 1.65;
+    resize: vertical;
+    white-space: pre;
+    overflow: auto;
+}
+
+.db-config-editor:focus {
+    border-color: var(--accent-line);
+    outline: none;
+}
+
+#db-config .db-findings {
+    margin: 0;
+}
+
+#db-config-edit:disabled,
+#db-config-reload:disabled {
+    opacity: .55;
+}
+
 /* 查询控制台：输入区、执行条与结果区自成一栏。 */
 
 .db-console {

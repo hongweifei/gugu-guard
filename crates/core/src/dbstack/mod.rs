@@ -14,6 +14,7 @@
 //! - [`redact`]：配置预览的口令遮盖
 
 mod backup;
+mod edit;
 mod mysql;
 mod parse;
 mod postgres;
@@ -325,6 +326,7 @@ pub struct InstanceDetail {
 }
 
 pub use backup::{BackupFile, BackupOutcome};
+pub use edit::ConfigSaved;
 pub use query::{QueryRequest, QueryResult};
 
 /// 一次校验的结果。
@@ -495,25 +497,7 @@ impl DbStack {
                 "SQLite 是二进制数据库文件，不支持文本预览；用查询控制台查看结构".to_string(),
             ));
         }
-        let config_path = instance.config.as_deref().ok_or_else(|| {
-            crate::GuguError::ConfigInvalid(format!("实例「{name}」没有配置路径"))
-        })?;
-        let target = match path {
-            Some(requested) => {
-                let base = Path::new(config_path)
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."));
-                let candidate = Path::new(requested);
-                let target = if candidate.is_absolute() {
-                    candidate.to_path_buf()
-                } else {
-                    base.join(candidate)
-                };
-                confined(config_path, &target)?;
-                target
-            }
-            None => PathBuf::from(config_path),
-        };
+        let target = resolve_config_path(instance, path)?;
         let (content, truncated, bytes) = read_head(&target, MAX_CONFIG)?;
         let (content, redacted) = redact::mask(&content, instance.engine);
         Ok(ConfigFile {
@@ -785,6 +769,11 @@ pub(super) fn resolve_relative(config: &Path, value: &str) -> PathBuf {
         .parent()
         .map(|dir| dir.join(path))
         .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// 预览与写入共用的目标解析：缺省主配置，相对路径以主配置目录为基准，结果落在目录内。
+fn resolve_config_path(instance: &Instance, path: Option<&str>) -> crate::Result<PathBuf> {
+    edit::target_of(instance, path)
 }
 
 /// 预览范围限于主配置所在目录：相对路径指到目录外时拒绝。

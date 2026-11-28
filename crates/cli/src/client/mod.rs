@@ -272,6 +272,46 @@ async fn post_json_body<T: serde::de::DeserializeOwned>(
     serde_json::from_str(&text).with_context(|| format!("解析 {path} 的响应失败"))
 }
 
+/// PUT 一个 JSON 请求体，并把响应解成 `T`。
+async fn put_json_body<T: serde::de::DeserializeOwned>(
+    api: &ApiHelper<'_>,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<T> {
+    let resp = api
+        .request(reqwest::Method::PUT, path)
+        .json(body)
+        .send()
+        .await
+        .context("无法连接到守护进程")?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(api_error(status, &text));
+    }
+    serde_json::from_str(&text).with_context(|| format!("解析 {path} 的响应失败"))
+}
+
+/// 写配置的内容来源：`--file` 指到本地文件，缺省从标准输入读。
+fn read_content(file: Option<&Path>) -> Result<String> {
+    match file {
+        Some(path) => {
+            std::fs::read_to_string(path).with_context(|| format!("读取 {} 失败", path.display()))
+        }
+        None => {
+            use std::io::Read;
+            let mut buffer = String::new();
+            std::io::stdin()
+                .read_to_string(&mut buffer)
+                .context("读取标准输入失败")?;
+            if buffer.is_empty() {
+                anyhow::bail!("标准输入没有内容：用 --file 指定文件，或把配置从管道送进来");
+            }
+            Ok(buffer)
+        }
+    }
+}
+
 fn parse_log_format(raw: &str) -> Result<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "auto" => Ok("auto"),

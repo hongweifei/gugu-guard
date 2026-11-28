@@ -1,6 +1,6 @@
 // 数据库视图：列出纳管的 MySQL / MariaDB / PostgreSQL / Redis / SQLite 实例，
-// 查看关键参数与巡检结论，预览配置文件。
-// 本视图全程只读：巡检读配置与库文件头，不连库、不发 SQL。
+// 查看关键参数与巡检结论，预览与修改配置文件。
+// 启停不在这里实现进程生命周期：实例用 process 关联受管进程，按钮转给进程管理。
 
 import { $, busy, clear, el, show } from '../ui/dom.js';
 import { api } from '../core/api.js';
@@ -22,6 +22,9 @@ const FILE_ENGINE = 'sqlite';
 
 export function initDbstack() {
     $('db-refresh').addEventListener('click', () => reload(true));
+    $('db-start').addEventListener('click', () => control('start', '启动'));
+    $('db-stop').addEventListener('click', () => control('stop', '停止'));
+    $('db-restart').addEventListener('click', () => control('restart', '重启'));
     $('db-check').addEventListener('click', () => runCheck());
     $('db-backup').addEventListener('click', () => toggleBackups());
     $('db-backup-run').addEventListener('click', () => runBackup());
@@ -29,6 +32,9 @@ export function initDbstack() {
     $('db-preview').addEventListener('click', () => toggleConfig());
     $('db-report-close').addEventListener('click', () => show($('db-report'), false));
     $('db-config-close').addEventListener('click', () => show($('db-config'), false));
+    $('db-config-edit').addEventListener('click', () => startEditConfig());
+    $('db-config-save').addEventListener('click', () => saveConfig());
+    $('db-config-reload').addEventListener('click', () => control('reload', '重载'));
     $('db-console-close').addEventListener('click', () => show($('db-console'), false));
     $('db-console-run').addEventListener('click', () => runQuery());
     $('db-console-input').addEventListener('keydown', (event) => {
@@ -97,9 +103,9 @@ function renderMode(problems) {
     } else if (!instances.length) {
         mode.textContent = '没有发现实例：在 daemon.dbstack.instances 里登记，或把数据库装到常见安装位置';
     } else if (writable) {
-        mode.textContent = `发现 ${instances.length} 个实例；可巡检、查配置与执行写操作`;
+        mode.textContent = `发现 ${instances.length} 个实例；可巡检、查配置、备份、改配置与启停`;
     } else {
-        mode.textContent = `发现 ${instances.length} 个实例；只读模式（daemon.dbstack.write 未开启，巡检与查询可用）`;
+        mode.textContent = `发现 ${instances.length} 个实例；只读模式（daemon.dbstack.write 未开启，巡检、查询与备份可用）`;
     }
     show($('db-list-empty'), !instances.length);
 }
@@ -199,10 +205,13 @@ function renderDetail() {
     show($('db-check'), has);
     show($('db-query'), has);
     show($('db-backup'), has);
-    show($('db-config'), false);
+    show($('db-start'), has);
+    show($('db-stop'), has);
+    show($('db-restart'), has);
     $('db-check').disabled = !has;
     $('db-query').disabled = !has;
     $('db-backup').disabled = !has;
+    renderControls();
     // SQLite 的库文件是二进制，配置预览对它没有意义。
     const previewable = has && detail.engine !== FILE_ENGINE;
     $('db-preview').disabled = !previewable;
@@ -340,7 +349,67 @@ function levelText(level) {
     return '提示';
 }
 
-// ── 配置预览 ──────────────────────────────────────────────
+// ── 启停与重载 ────────────────────────────────────────────
+
+/// 启停按钮不可用的原因：没有关联进程时说明该去哪里登记。
+function controlHint(view) {
+    if (!view) return '';
+    if (view.problem) return `配置项有问题，先修正：${view.problem}`;
+    return '实例没有登记 process：启停交给进程管理，在 daemon.dbstack.instances 里写 process = "<进程名>"';
+}
+
+/// 三个控制按钮的可用性：没有关联进程就没有可操作的对象，运行状态决定启动还是停止。
+function renderControls() {
+    const has = Boolean(detail);
+    const controlled = has && Boolean(detail.process) && !detail.problem;
+    const reason = controlled ? '' : controlHint(detail);
+    for (const [id, disabled] of [
+        ['db-start', !controlled || detail?.running],
+        ['db-stop', !controlled || !detail?.running],
+        ['db-restart', !controlled],
+    ]) {
+        const button = $(id);
+        button.disabled = has ? disabled : true;
+        button.title = reason;
+    }
+}
+
+/// 重载按钮跟在配置面板里：写开关与 process 缺一不可。
+function renderReloadState() {
+    const button = $('db-config-reload');
+    const process = Boolean(detail?.process);
+    button.disabled = !writable || !process;
+    button.title = writable ? (process ? '' : '实例没有登记 process，重载无从执行') : '重载需要 daemon.dbstack.write';
+}
+
+/// 四种动作共用一条路径：服务端把它转给进程管理，这里只负责提示与刷新。
+async function control(action, label) {
+    if (!selected) return;
+    const name = selected;
+    const button = $(`db-${action === 'reload' ? 'config-reload' : action}`);
+    if (button.disabled) return;
+    busy(button, true);
+    let done = false;
+    try {
+        const body = await api('POST', `/dbstack/${encodeURIComponent(name)}/${action}`);
+        toast(body?.message || `${label}完成`, 'success');
+        done = true;
+    } catch (error) {
+        if (error.message !== 'Unauthorized') toast(error.message, 'error');
+    }
+    // 先解除忙碌再做业务渲染，否则 busy 的复位会把禁用态一起打开。
+    busy(button, false);
+    if (action === 'reload') renderReloadState();
+    if (!done) return;
+    // 进程起落需要一点时间，稍等再读详情，看到的才是新状态。
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    if (name === selected) await loadDetail(name);
+}
+
+// ── 配置预览与编辑 ────────────────────────────────────────
+
+/// 最近一次读到的配置原文：编辑框以它为起点。
+let configContent = '';
 
 async function toggleConfig() {
     if (!$('db-config').hidden) {
@@ -348,17 +417,33 @@ async function toggleConfig() {
         return;
     }
     if (!selected) return;
-    const path = $('db-config-path');
+    await loadConfig();
+}
+
+async function loadConfig() {
     const button = $('db-preview');
     busy(button, true);
     try {
         const file = await api('GET', `/dbstack/${encodeURIComponent(selected)}/config`);
+        configContent = file.content;
         $('db-config-title').textContent = file.path;
-        $('db-config-hint').textContent = [
-            file.truncated ? `文件共 ${file.bytes} 字节，只显示开头一段` : `${file.bytes} 字节`,
+        $('db-config-meta').textContent = [
+            file.truncated ? `共 ${file.bytes} 字节，只显示开头一段` : `${file.bytes} 字节`,
             file.redacted ? '口令值已遮盖' : '',
         ].filter(Boolean).join(' · ');
-        path.textContent = file.content;
+        $('db-config-hint').textContent = file.redacted
+            ? '预览里的口令已遮盖；要改口令请编辑对应的密钥文件或环境变量，不要写进配置'
+            : '数据库在启动时读取配置：保存后要重载（重启进程）才生效';
+        $('db-config-path').textContent = file.content;
+        show($('db-config-path'), true);
+        show($('db-config-body'), false);
+        show($('db-config-save'), false);
+        show($('db-config-edit'), true);
+        // 遮盖过的内容不能拿去编辑，否则保存会把口令写成星号。
+        $('db-config-edit').disabled = !writable || file.redacted || file.truncated;
+        $('db-config-edit').title = editHint(file);
+        renderReloadState();
+        renderConfigFindings([]);
         show($('db-config'), true);
     } catch (error) {
         if (error.message === 'Unauthorized') return;
@@ -366,6 +451,76 @@ async function toggleConfig() {
     } finally {
         busy(button, false);
     }
+}
+
+function editHint(file) {
+    if (!writable) return '编辑配置需要 daemon.dbstack.write';
+    if (file.redacted) return '文件里有口令，遮盖后的内容不能直接保存';
+    if (file.truncated) return '文件太大，面板不提供编辑';
+    return '';
+}
+
+function startEditConfig() {
+    const body = $('db-config-body');
+    body.value = configContent;
+    show($('db-config-path'), false);
+    show(body, true);
+    show($('db-config-edit'), false);
+    show($('db-config-save'), true);
+    $('db-config-meta').textContent = '编辑中';
+    body.focus();
+}
+
+async function saveConfig() {
+    if (!selected) return;
+    const button = $('db-config-save');
+    const content = $('db-config-body').value;
+    if (content === configContent) {
+        toast('内容没有变化');
+        return;
+    }
+    busy(button, true);
+    try {
+        const saved = await api('PUT', `/dbstack/${encodeURIComponent(selected)}/config`, {
+            content,
+        });
+        configContent = content;
+        toast(`已保存 ${saved.path}`, 'success');
+        renderConfigFindings(saved.findings || []);
+        show($('db-config-path'), true);
+        $('db-config-path').textContent = content;
+        show($('db-config-body'), false);
+        show($('db-config-save'), false);
+        show($('db-config-edit'), true);
+        $('db-config-meta').textContent = '已保存 · 重启后生效';
+        if (saved.backup) {
+            $('db-config-hint').textContent = `原文件留底：${saved.backup}`;
+        }
+        loadDetail(selected);
+    } catch (error) {
+        if (error.message === 'Unauthorized') return;
+        toast(error.message, 'error');
+        $('db-config-hint').textContent = error.message;
+    } finally {
+        busy(button, false);
+    }
+}
+
+/// 保存后的巡检结论：新配置能解析，但可能有需要人确认的项。
+function renderConfigFindings(findings) {
+    const list = $('db-config-findings');
+    clear(list);
+    if (!findings.length) {
+        show(list, false);
+        return;
+    }
+    for (const finding of findings) {
+        list.append(el('li', { class: `db-finding db-finding-${finding.level}` }, [
+            el('span', { class: 'db-finding-level', text: levelText(finding.level) }),
+            el('span', { class: 'db-finding-text', text: finding.message }),
+        ]));
+    }
+    show(list, true);
 }
 
 // ── 查询控制台 ────────────────────────────────────────────

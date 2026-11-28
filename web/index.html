@@ -383,6 +383,9 @@
                             <p class="web-path mono" id="db-paths"></p>
                         </div>
                         <div class="web-actions">
+                            <button type="button" class="btn btn-sm" id="db-start" disabled>启动</button>
+                            <button type="button" class="btn btn-sm" id="db-stop" disabled>停止</button>
+                            <button type="button" class="btn btn-sm" id="db-restart" disabled>重启</button>
                             <button type="button" class="btn btn-sm" id="db-check" disabled>巡检</button>
                             <button type="button" class="btn btn-sm" id="db-backup" disabled>备份</button>
                             <button type="button" class="btn btn-sm" id="db-query" disabled>查询</button>
@@ -469,10 +472,16 @@
                     <div class="web-editor db-config" id="db-config" hidden>
                         <div class="web-editor-bar">
                             <span class="db-config-title mono" id="db-config-title">—</span>
+                            <span class="web-report-meta mono" id="db-config-meta"></span>
+                            <button type="button" class="btn btn-sm" id="db-config-edit">编辑</button>
+                            <button type="button" class="btn btn-sm btn-primary" id="db-config-save" hidden>保存</button>
+                            <button type="button" class="btn btn-sm" id="db-config-reload">重载生效</button>
                             <button type="button" class="btn btn-sm btn-quiet" id="db-config-close">收起</button>
                         </div>
                         <p class="note" id="db-config-hint"></p>
                         <pre class="web-editor-text mono db-config-text" id="db-config-path"></pre>
+                        <textarea class="db-config-editor mono" id="db-config-body" spellcheck="false" aria-label="配置内容" hidden></textarea>
+                        <ul class="db-findings" id="db-config-findings" hidden></ul>
                     </div>
                 </div>
             </div>

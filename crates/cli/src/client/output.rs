@@ -724,7 +724,7 @@ pub(crate) fn print_db_check(report: &gugu_core::dbstack::CheckReport) {
     print_db_findings(&report.findings);
 }
 
-fn print_db_findings(findings: &[gugu_core::dbstack::Finding]) {
+pub(crate) fn print_db_findings(findings: &[gugu_core::dbstack::Finding]) {
     if findings.is_empty() {
         println!("（没有发现问题）");
         return;

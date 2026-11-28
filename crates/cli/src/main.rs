@@ -498,6 +498,29 @@ enum DbAction {
         json: bool,
     },
 
+    #[command(about = "启动实例：动作落到实例登记的受管进程")]
+    Start { name: String },
+
+    #[command(about = "停止实例：动作落到实例登记的受管进程")]
+    Stop { name: String },
+
+    #[command(about = "重启实例：动作落到实例登记的受管进程")]
+    Restart { name: String },
+
+    #[command(about = "重载配置：数据库在启动时读取配置，因此等价于重启")]
+    Reload { name: String },
+
+    #[command(about = "写入配置文件：备份 → 落盘 → 读回比对（需 daemon.dbstack.write）")]
+    Save {
+        name: String,
+        /// 配置文件路径；相对路径以实例主配置目录为基准
+        #[arg(long)]
+        path: Option<String>,
+        /// 从本地文件读取内容；缺省从标准输入读
+        #[arg(short, long)]
+        file: Option<PathBuf>,
+    },
+
     #[command(about = "导出一份备份；只读模式下也能备份")]
     Backup {
         name: String,

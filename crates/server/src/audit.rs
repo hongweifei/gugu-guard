@@ -224,6 +224,11 @@ fn classify_segments(method: &Method, segments: &[&str]) -> Option<Action> {
         ("PUT", ["webstack", _, "config"]) => Some(("web.save", "保存 Web 配置")),
         ("POST", ["dbstack", _, "check"]) => Some(("db.check", "数据库巡检")),
         ("POST", ["dbstack", _, "query"]) => Some(("db.query", "执行数据库语句")),
+        ("PUT", ["dbstack", _, "config"]) => Some(("db.save", "保存数据库配置")),
+        ("POST", ["dbstack", _, "start"]) => Some(("db.start", "启动数据库")),
+        ("POST", ["dbstack", _, "stop"]) => Some(("db.stop", "停止数据库")),
+        ("POST", ["dbstack", _, "restart"]) => Some(("db.restart", "重启数据库")),
+        ("POST", ["dbstack", _, "reload"]) => Some(("db.reload", "重载数据库配置")),
         ("POST", ["dbstack", _, "backups"]) => Some(("db.backup", "备份数据库")),
         ("POST", ["dbstack", _, "restore"]) => Some(("db.restore", "恢复数据库备份")),
         ("DELETE", ["dbstack", _, "backups", _]) => Some(("db.backup.delete", "删除数据库备份")),
@@ -493,6 +498,30 @@ mod tests {
 
         assert!(classify(&Method::GET, &uri("/api/v1/dbstack/hub-mysql")).is_none());
         assert!(classify(&Method::GET, &uri("/api/v1/dbstack/hub-mysql/backups")).is_none());
+    }
+
+    #[test]
+    fn database_control_actions_carry_the_instance_name() {
+        let cases = [
+            (Method::PUT, "/api/v1/dbstack/hub-redis/config", "db.save"),
+            (Method::POST, "/api/v1/dbstack/hub-redis/start", "db.start"),
+            (Method::POST, "/api/v1/dbstack/hub-redis/stop", "db.stop"),
+            (
+                Method::POST,
+                "/api/v1/dbstack/hub-redis/restart",
+                "db.restart",
+            ),
+            (
+                Method::POST,
+                "/api/v1/dbstack/hub-redis/reload",
+                "db.reload",
+            ),
+        ];
+        for (method, path, code) in cases {
+            let action = classify(&method, &uri(path)).expect("控制动作应被审计");
+            assert_eq!(action.code, code, "{method} {path}");
+            assert_eq!(action.target.as_deref(), Some("hub-redis"), "{path}");
+        }
     }
 
     fn uri(value: &str) -> Uri {

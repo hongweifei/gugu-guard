@@ -1,5 +1,7 @@
 //! 审计中间件与查询接口的集成测试：动作映射、认证失败留痕、过滤条件。
 
+mod common;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -8,6 +10,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use axum::middleware;
 use axum::Router;
+use common::tempdir;
 use gugu_core::audit::{AuditEntry, AuditStore};
 use gugu_core::config::AppConfig;
 use gugu_server::state::AppState;
@@ -16,38 +19,6 @@ use tower::ServiceExt;
 
 /// 与 `gugu-cli` 发出的 `user-agent` 同形，版本跟随 workspace，不写死字面量。
 const CLI_AGENT: &str = concat!("gugu-cli/", env!("CARGO_PKG_VERSION"));
-
-struct TempDir {
-    path: std::path::PathBuf,
-}
-
-impl TempDir {
-    fn path(&self) -> &std::path::Path {
-        &self.path
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
-
-fn tempdir() -> TempDir {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "gugu-audit-test-{}-{nanos}-{seq}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&path).expect("创建测试临时目录失败");
-    TempDir { path }
-}
 
 /// 与生产同构的路由：认证层在内，审计层在外。
 fn build_app(dir: &std::path::Path, api_key: Option<String>) -> (Router, Arc<AuditStore>) {

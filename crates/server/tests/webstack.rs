@@ -5,9 +5,12 @@
 
 use std::path::{Path, PathBuf};
 
+mod common;
+
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use axum::middleware;
+use common::tempdir;
 use gugu_core::config::AppConfig;
 use gugu_core::webstack::{InstanceConfig, WebStackConfig};
 use gugu_server::state::AppState;
@@ -15,39 +18,6 @@ use serde_json::Value;
 use tower::ServiceExt;
 
 // ── 测试辅助 ──────────────────────────────────────────────
-
-struct TempDir {
-    path: PathBuf,
-}
-
-impl TempDir {
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
-
-fn tempdir() -> TempDir {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "gugu-webstack-test-{}-{nanos}-{seq}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&path).expect("创建测试临时目录失败");
-    TempDir { path }
-}
 
 /// 一个接受任意参数、退出码非零的可执行文件：把「校验不通过」这条路径跑通。
 #[cfg(windows)]

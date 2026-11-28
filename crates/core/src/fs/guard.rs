@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::config::{path_to_forward_slashes, strip_unc_prefix};
+use crate::config::{canonicalize_clean, path_to_forward_slashes, strip_unc_prefix};
 use crate::error::{GuguError, Result};
 
 /// 文件操作的作用域：允许的根目录与写权限。
@@ -164,9 +164,15 @@ impl Scope {
     }
 
     /// 路径是否就是某个根目录自身；删除与改名用它挡住「把整个根端掉」。
+    ///
+    /// 比较前把路径归一成真实路径，因此 `..`、符号链接与 Windows 的 8.3 短名
+    /// 都算同一个目录，换个写法绕不过这道检查。
     #[must_use]
     pub fn is_root(&self, path: &Path) -> bool {
-        self.roots.iter().any(|root| same_path(path, root))
+        let real = canonicalize_clean(path);
+        self.roots
+            .iter()
+            .any(|root| same_path(&real, root) || same_path(path, root))
     }
 
     fn admit(&self, path: &Path) -> Result<()> {
@@ -269,7 +275,6 @@ fn same_path(left: &Path, right: &Path) -> bool {
         false
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,5 +381,22 @@ mod tests {
         let scope = Scope::new(vec![root.clone()], true);
         assert!(scope.is_root(&root));
         assert!(!scope.is_root(&root.join("child")));
+    }
+
+    #[test]
+    fn root_detection_normalizes_equivalent_spellings() {
+        let dir = tempdir();
+        let root = dir.path().join("root");
+        std::fs::create_dir_all(root.join("child")).expect("建目录");
+        let scope = Scope::new(vec![root.clone()], true);
+
+        assert!(
+            scope.is_root(&root.join("child").join("..")),
+            "`child/..` 与根目录是同一个目录"
+        );
+        assert!(
+            !scope.is_root(&root.join("child").join("..").join("child")),
+            "归一后落在子目录，不能当成根"
+        );
     }
 }

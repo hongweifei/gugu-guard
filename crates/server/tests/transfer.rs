@@ -4,13 +4,16 @@
 //! 因此打包、上传、解压、删除四步都走真实 HTTP，能观察到实际落盘结果与残留。
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
+
+mod common;
 
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use axum::middleware;
 use axum::Router;
+use common::tempdir;
 use gugu_core::config::{AppConfig, NodeConfig};
 use gugu_core::fs::TEMP_PREFIX;
 use gugu_server::nodes::NodeRegistry;
@@ -21,39 +24,6 @@ use tower::ServiceExt;
 const HUB_KEY: &str = "hub-secret";
 const NODE_KEY: &str = "edge-secret";
 const NODE_NAME: &str = "edge";
-
-struct TempDir {
-    path: PathBuf,
-}
-
-impl TempDir {
-    fn new() -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "gugu-transfer-test-{}-{nanos}-{seq}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&path).expect("创建测试临时目录失败");
-        Self { path }
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
 
 /// 白名单路径在请求里一律用正斜杠。
 fn fs_path(path: &Path) -> String {
@@ -179,8 +149,8 @@ fn leftovers(dir: &Path) -> Vec<String> {
 
 #[tokio::test]
 async fn moves_a_directory_from_a_node_to_the_center() {
-    let source = TempDir::new();
-    let target = TempDir::new();
+    let source = tempdir();
+    let target = tempdir();
     let dir = source.path().join("demo");
     std::fs::create_dir_all(dir.join("sub")).expect("建目录");
     std::fs::write(dir.join("a.txt"), b"alpha").expect("写文件");
@@ -225,8 +195,8 @@ async fn moves_a_directory_from_a_node_to_the_center() {
 
 #[tokio::test]
 async fn moves_a_single_file_to_a_node() {
-    let source = TempDir::new();
-    let target = TempDir::new();
+    let source = tempdir();
+    let target = tempdir();
     let file = source.path().join("清单.txt");
     std::fs::write(&file, b"rows").expect("写文件");
 
@@ -256,7 +226,7 @@ async fn moves_a_single_file_to_a_node() {
 
 #[tokio::test]
 async fn refuses_same_node_and_unknown_nodes() {
-    let root = TempDir::new();
+    let root = tempdir();
     let addr = spawn_node(root.path(), true).await;
     let app = hub_app(root.path(), addr, true);
 
@@ -297,8 +267,8 @@ async fn refuses_same_node_and_unknown_nodes() {
 
 #[tokio::test]
 async fn refuses_existing_target_and_missing_parent() {
-    let source = TempDir::new();
-    let target = TempDir::new();
+    let source = tempdir();
+    let target = tempdir();
     let file = source.path().join("note.txt");
     std::fs::write(&file, b"new").expect("写文件");
     let landed = target.path().join("note.txt");
@@ -368,8 +338,8 @@ async fn refuses_existing_target_and_missing_parent() {
 
 #[tokio::test]
 async fn failing_source_removal_reports_where_the_content_landed() {
-    let source = TempDir::new();
-    let target = TempDir::new();
+    let source = tempdir();
+    let target = tempdir();
     let file = source.path().join("note.txt");
     std::fs::write(&file, b"hi").expect("写文件");
 

@@ -5,17 +5,9 @@
 import { $, busy, clear, el, show } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { confirmAction } from '../ui/dialog.js';
-import { isUnauthorized } from '../ui/report.js';
+import { reportError } from '../ui/report.js';
 import { toast } from '../ui/toast.js';
-
-/// 实例列表、是否可写与配置项自身的问题都来自一次列表请求。
-let instances = [];
-let writable = false;
-let loaded = false;
-let selected = null;
-let detail = null;
-/// 当前编辑器针对的实例与已载入的文件路径。
-let editing = null;
+import { createMaster } from './master.js';
 
 /// 站点表的两种空态：还没选实例与实例确实没有站点。
 const SITES_EMPTY = {
@@ -23,8 +15,30 @@ const SITES_EMPTY = {
     empty: ['没有解析到站点', '配置里没有 server 块或站点块，或解析过程给出了告警。'],
 };
 
+const master = createMaster({
+    url: '/webstack',
+    ids: {
+        mode: 'web-mode',
+        refresh: 'web-refresh',
+        list: 'web-list',
+        listEmpty: 'web-list-empty',
+        report: 'web-report',
+        reportTitle: 'web-report-title',
+        reportMeta: 'web-report-meta',
+    },
+    texts: {
+        problems: (count, problems) => `发现 ${count} 个实例；配置项有 ${problems.length} 处问题：${problems.join('；')}`,
+        empty: '没有发现实例：在 daemon.webstack.instances 里登记，或把 nginx / caddy 放到常见安装位置',
+        ready: (count) => `发现 ${count} 个实例；可校验、重载与改配置`,
+        readOnly: (count) => `发现 ${count} 个实例；只读模式（daemon.webstack.write 未开启，校验可用）`,
+    },
+});
+
+/// 当前编辑器针对的实例；为空表示编辑器未打开。
+let editing = null;
+
 export function initWebstack() {
-    $('web-refresh').addEventListener('click', () => reload(true));
+    $('web-refresh').addEventListener('click', () => master.load(true));
     $('web-test').addEventListener('click', () => runCheck('test'));
     $('web-reload').addEventListener('click', () => runCheck('reload'));
     $('web-edit').addEventListener('click', () => toggleEditor());
@@ -35,128 +49,43 @@ export function initWebstack() {
     $('web-editor-path').addEventListener('keydown', (event) => {
         if (event.key === 'Enter') loadConfig();
     });
+
+    master.configure({
+        describe,
+        renderDetail,
+        onPicked: closeEditor,
+        onReset: closeEditor,
+    });
 }
 
 export function webstackActivate() {
-    if (!loaded) reload(false);
+    master.activate();
 }
 
 export function webstackReset() {
-    loaded = false;
-    instances = [];
-    selected = null;
-    detail = null;
-    closeEditor();
-    renderList();
-    renderDetail();
+    master.reset();
 }
 
-async function reload(announce) {
-    const button = $('web-refresh');
-    if (announce) busy(button, true);
-    try {
-        const data = await api('GET', '/webstack');
-        instances = data?.instances || [];
-        writable = Boolean(data?.write);
-        loaded = true;
-        renderMode(data?.problems || []);
-        renderList();
-        const keep = instances.some((item) => item.name === selected);
-        if (!keep) {
-            selected = instances.length ? instances[0].name : null;
-            detail = null;
-        }
-        if (selected) await loadDetail(selected);
-        else renderDetail();
-    } catch (error) {
-        if (isUnauthorized(error)) return;
-        loaded = false;
-        $('web-mode').textContent = `读不到实例列表：${error.message}`;
-        instances = [];
-        selected = null;
-        detail = null;
-        renderList();
-        renderDetail();
-    } finally {
-        if (announce) busy(button, false);
-    }
-}
-
-function renderMode(problems) {
-    const mode = $('web-mode');
-    if (problems.length) {
-        mode.textContent = `发现 ${instances.length} 个实例；配置项有 ${problems.length} 处问题：${problems.join('；')}`;
-    } else if (!instances.length) {
-        mode.textContent = '没有发现实例：在 daemon.webstack.instances 里登记，或把 nginx / caddy 放到常见安装位置';
-    } else if (writable) {
-        mode.textContent = `发现 ${instances.length} 个实例；可校验、重载与改配置`;
-    } else {
-        mode.textContent = `发现 ${instances.length} 个实例；只读模式（daemon.webstack.write 未开启，校验可用）`;
-    }
-    show($('web-list-empty'), !instances.length);
-}
-
-function renderList() {
-    const list = $('web-list');
-    clear(list);
-    for (const item of instances) {
-        const node = el('button', {
-            type: 'button',
-            class: 'web-item',
-            'aria-pressed': String(item.name === selected),
-            onclick: () => pick(item.name),
-        }, [
-            el('span', { class: 'web-item-top' }, [
-                el('span', { class: 'dot', dataset: { state: item.running ? 'running' : 'stopped' } }),
-                el('span', { class: 'web-item-name', text: item.name }),
-                el('span', { class: `badge ${item.running ? 'badge-ok' : 'badge-idle'}`, text: item.running ? '运行中' : '未运行' }),
-            ]),
-            el('span', { class: 'web-item-meta mono', text: label(item) }),
-            el('span', {
-                class: 'web-item-sub',
-                text: [
-                    item.listening?.length ? `端口 ${item.listening.join('、')}` : '未探到监听端口',
-                    `${item.site_count} 个站点`,
-                ].join(' · '),
-            }),
-            item.problem || item.config_error
-                ? el('span', { class: 'web-item-bad', text: item.problem || item.config_error })
-                : null,
-        ]);
-        list.append(node);
-    }
+function describe(item) {
+    return {
+        state: item.running ? 'running' : 'stopped',
+        badge: item.running ? '运行中' : '未运行',
+        tone: item.running ? 'badge-ok' : 'badge-idle',
+        meta: label(item),
+        sub: [
+            item.listening?.length ? `端口 ${item.listening.join('、')}` : '未探到监听端口',
+            `${item.site_count} 个站点`,
+        ].join(' · '),
+        problem: item.problem || item.config_error || null,
+    };
 }
 
 function label(item) {
     return item.version ? `${item.engine} ${item.version}` : item.engine;
 }
 
-async function pick(name) {
-    if (name === selected) return;
-    selected = name;
-    detail = null;
-    closeEditor();
-    renderList();
-    renderDetail();
-    await loadDetail(name);
-}
-
-async function loadDetail(name) {
-    try {
-        const data = await api('GET', `/webstack/${encodeURIComponent(name)}`);
-        // 期间又切走了就不再覆盖当前视图。
-        if (data?.name === selected) {
-            detail = data;
-            renderList();
-            renderDetail();
-        }
-    } catch (error) {
-        if (isUnauthorized(error)) return;
-        toast(`读不到「${name}」的详情：${error.message}`, 'error');
-    }
-}
-
 function renderDetail() {
+    const { detail, writable } = master.state;
     const has = Boolean(detail);
     show($('web-test'), has);
     show($('web-reload'), has);
@@ -250,40 +179,38 @@ function setSitesEmpty(kind) {
 // ── 校验与重载 ────────────────────────────────────────────
 
 async function runCheck(kind) {
+    const { selected } = master.state;
     if (!selected) return;
     const button = $(kind === 'test' ? 'web-test' : 'web-reload');
+    const title = kind === 'test' ? '校验' : '重载';
     busy(button, true);
     try {
         const report = await api('POST', `/webstack/${encodeURIComponent(selected)}/${kind}`);
-        renderReport(kind === 'test' ? '校验结果' : '重载结果', report);
+        renderReport(`${title}结果`, report);
         toast(kind === 'test'
             ? (report.ok ? '配置校验通过' : '配置校验未通过')
             : '已让实例重新加载配置', report.ok ? 'success' : 'error');
-        if (kind === 'reload') loadDetail(selected);
+        if (kind === 'reload') master.loadDetail(selected);
     } catch (error) {
-        if (isUnauthorized(error)) return;
-        renderReport(kind === 'test' ? '校验失败' : '重载失败', null, error.message);
-        toast(error.message, 'error');
+        reportError(error, `${title}失败`);
+        renderReport(`${title}失败`, null, error.message);
     } finally {
         busy(button, false);
     }
 }
 
 function renderReport(title, report, failure) {
-    $('web-report-title').textContent = title;
-    const meta = $('web-report-meta');
-    if (report) {
-        meta.textContent = [
-            report.ok ? '通过' : '未通过',
-            `${report.elapsed_ms} ms`,
-            report.command,
-        ].join(' · ');
-        $('web-report-out').textContent = report.output || '（命令没有输出）';
-    } else {
-        meta.textContent = '';
+    if (!report) {
+        master.openReport(title);
         $('web-report-out').textContent = failure || '';
+        return;
     }
-    show($('web-report'), true);
+    master.openReport(title, [
+        report.ok ? '通过' : '未通过',
+        `${report.elapsed_ms} ms`,
+        report.command,
+    ].join(' · '));
+    $('web-report-out').textContent = report.output || '（命令没有输出）';
 }
 
 // ── 配置读写 ──────────────────────────────────────────────
@@ -293,8 +220,8 @@ function toggleEditor() {
         closeEditor();
         return;
     }
-    editing = selected;
-    $('web-editor-path').value = detail?.config || '';
+    editing = master.state.selected;
+    $('web-editor-path').value = master.state.detail?.config || '';
     $('web-editor-text').value = '';
     $('web-editor-hint').textContent = '保存前会先备份，写入后自动校验；校验不通过就写回原内容。';
     show($('web-editor'), true);
@@ -308,8 +235,8 @@ function closeEditor() {
 
 /// 从站点表点进来：切到该文件并载入内容。
 function openFile(path) {
-    if (!selected) return;
-    editing = selected;
+    if (!master.state.selected) return;
+    editing = master.state.selected;
     show($('web-editor'), true);
     $('web-editor-path').value = path;
     loadConfig();
@@ -329,8 +256,7 @@ async function loadConfig() {
             ? `文件共 ${file.bytes} 字节，只载入了开头一段；保存会覆盖整份文件，请谨慎。`
             : `${file.path} · ${file.bytes} 字节`;
     } catch (error) {
-        if (isUnauthorized(error)) return;
-        toast(error.message, 'error');
+        reportError(error, '读取配置失败');
     } finally {
         busy(button, false);
     }
@@ -358,11 +284,10 @@ async function saveConfig() {
         $('web-editor-hint').textContent = `已保存 ${saved.path}；备份 ${saved.backup}`;
         renderReport('保存后的校验', saved.check);
         toast('配置已保存并通过校验', 'success');
-        loadDetail(editing);
+        master.loadDetail(editing);
     } catch (error) {
-        if (isUnauthorized(error)) return;
+        reportError(error, '保存未通过，文件已回滚');
         renderReport('保存失败', null, error.message);
-        toast('保存未通过，文件已回滚', 'error');
     } finally {
         busy(button, false);
     }

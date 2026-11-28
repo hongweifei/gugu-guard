@@ -4,7 +4,7 @@ import { $, clear, el } from '../ui/dom.js';
 import { hubApi } from '../core/api.js';
 import { setNodes, state, subscribe } from '../core/state.js';
 import { toast } from '../ui/toast.js';
-import { viewMeta } from './registry.js';
+import { viewAvailable, viewEntries, viewMeta } from './registry.js';
 
 let hooks = { onNodeChange: () => {}, onNavigate: () => {} };
 let activeView = 'processes';
@@ -12,12 +12,7 @@ let activeView = 'processes';
 export function initSidebar(config) {
     hooks = { ...hooks, ...config };
 
-    document.querySelectorAll('.nav-item').forEach((button) => {
-        button.addEventListener('click', () => {
-            if (button.disabled) return;
-            hooks.onNavigate(button.dataset.view);
-        });
-    });
+    renderNav();
 
     const button = $('node-button');
     button.addEventListener('click', () => {
@@ -39,6 +34,26 @@ export function initSidebar(config) {
     renderSidebar();
 }
 
+/// 导航项按注册表的顺序与图标生成，页面里只留一个空容器。
+function renderNav() {
+    const nav = document.querySelector('.nav');
+    clear(nav);
+    for (const [key, meta] of viewEntries()) {
+        const button = el('button', {
+            type: 'button',
+            class: 'nav-item',
+            'data-view': key,
+            onclick: () => {
+                if (button.disabled) return;
+                hooks.onNavigate(key);
+            },
+        });
+        button.insertAdjacentHTML('afterbegin', meta.icon);
+        button.append(el('span', { text: meta.title }));
+        nav.append(button);
+    }
+}
+
 /// 节点表来自中心节点自身，与当前所选节点无关；取不到时保留本机一项。
 export async function loadNodes() {
     try {
@@ -51,14 +66,23 @@ export async function loadNodes() {
 
 export function setActiveView(view) {
     activeView = view;
-    document.querySelectorAll('.nav-item').forEach((button) => {
-        const on = button.dataset.view === view;
-        if (on) button.setAttribute('aria-current', 'page');
-        else button.removeAttribute('aria-current');
-    });
+    renderNavState();
     const meta = viewMeta(view);
     $('view-title').textContent = meta.title;
     $('view-sub').textContent = meta.sub;
+}
+
+/// 导航项的选中态与可用性：节点不适合的视图直接禁用并给出原因。
+function renderNavState() {
+    for (const [key, meta] of viewEntries()) {
+        const button = document.querySelector(`.nav-item[data-view="${key}"]`);
+        if (!button) continue;
+        if (key === activeView) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+        const usable = viewAvailable(key, state.node);
+        button.disabled = !usable;
+        button.title = usable ? '' : (meta.blocked || '');
+    }
 }
 
 function renderSidebar() {
@@ -81,12 +105,7 @@ function renderSidebar() {
     else dot.dataset.kind = current.online ? 'online' : 'offline';
 
     renderNodeMenu();
-
-    const terminalNav = $('nav-terminal');
-    const blocked = state.node !== 'local';
-    terminalNav.disabled = blocked;
-    terminalNav.title = blocked ? '终端只在本机可用，切回本机后再打开' : '';
-
+    renderNavState();
     renderConnection();
 }
 

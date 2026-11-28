@@ -39,32 +39,7 @@
             <div class="node-menu" id="node-menu" role="listbox" hidden></div>
         </div>
 
-        <nav class="nav" aria-label="主导航">
-            <button type="button" class="nav-item" data-view="processes" aria-current="page">
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 5a2 2 0 012-2h10a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V5zm3 2a1 1 0 000 2h8a1 1 0 100-2H6zm0 4a1 1 0 100 2h5a1 1 0 100-2H6z"/></svg>
-                <span>进程</span>
-            </button>
-            <button type="button" class="nav-item" data-view="audit">
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm-.5 9A1.5 1.5 0 017 9.5h.01a1.5 1.5 0 010 3H7a1.5 1.5 0 01-1.5-1.5zM11 9a1 1 0 100 2h3a1 1 0 100-2h-3zm-4.5 4a1.5 1.5 0 000 3h.01a1.5 1.5 0 000-3H6.5zM11 13a1 1 0 100 2h3a1 1 0 100-2h-3z"/></svg>
-                <span>操作审计</span>
-            </button>
-            <button type="button" class="nav-item" data-view="files" id="nav-files">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6.4a2 2 0 012-2h3l1.9 2h6.1a2 2 0 012 2v6.2a2 2 0 01-2 2h-11a2 2 0 01-2-2V6.4z"/></svg>
-                <span>文件</span>
-            </button>
-            <button type="button" class="nav-item" data-view="web" id="nav-web">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.3 3.3 4.8 3.3 7.5s-1.1 5.2-3.3 7.5C7.8 15.2 6.7 12.7 6.7 10S7.8 4.8 10 2.5z"/></svg>
-                <span>Web 服务</span>
-            </button>
-            <button type="button" class="nav-item" data-view="db" id="nav-db">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><ellipse cx="10" cy="5" rx="6" ry="2.6"/><path d="M4 5v10c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6V5M4 10c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6"/></svg>
-                <span>数据库</span>
-            </button>
-            <button type="button" class="nav-item" data-view="terminal" id="nav-terminal">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="M6 8l2.4 2-2.4 2M11 12h3"/></svg>
-                <span>终端</span>
-            </button>
-        </nav>
+        <nav class="nav" aria-label="主导航"></nav>
 
         <div class="sidebar-foot">
             <span class="conn" id="conn-state" data-state="connecting"><i></i><span id="conn-text">连接中</span></span>
@@ -280,47 +255,47 @@
 
         <!-- Web 服务视图 -->
         <section class="view view-web" id="view-web" aria-label="Web 服务器" hidden>
-            <div class="web-bar">
+            <div class="master-bar">
                 <p class="note" id="web-mode">读取中…</p>
-                <div class="web-tools">
+                <div class="master-tools">
                     <button type="button" class="btn btn-sm" id="web-refresh">刷新</button>
                 </div>
             </div>
-            <div class="web-body">
-                <aside class="web-side" aria-label="实例列表">
-                    <div class="web-list" id="web-list"></div>
-                    <div class="web-list-empty" id="web-list-empty" hidden>
+            <div class="master-body">
+                <aside class="master-side" aria-label="实例列表">
+                    <div class="master-list" id="web-list"></div>
+                    <div class="master-list-empty" id="web-list-empty" hidden>
                         <strong>没有发现 Web 服务器</strong>
                         <span>在 <code>[daemon.webstack.instances]</code> 里登记 nginx / Caddy 的二进制与配置路径即可纳管。</span>
                     </div>
                 </aside>
-                <div class="web-main">
-                    <header class="web-head">
-                        <div class="web-head-text">
-                            <div class="web-title-line">
+                <div class="master-main">
+                    <header class="master-head">
+                        <div class="master-head-text">
+                            <div class="master-title-line">
                                 <span class="dot" id="web-dot" data-state="stopped"></span>
                                 <h2 id="web-name">未选择实例</h2>
-                                <span class="web-badges" id="web-badges"></span>
+                                <span class="master-badges" id="web-badges"></span>
                             </div>
-                            <p class="web-path mono" id="web-paths"></p>
+                            <p class="master-path mono" id="web-paths"></p>
                         </div>
-                        <div class="web-actions">
+                        <div class="master-actions">
                             <button type="button" class="btn btn-sm" id="web-test" disabled>校验配置</button>
                             <button type="button" class="btn btn-sm" id="web-reload" disabled>重载</button>
                             <button type="button" class="btn btn-sm" id="web-edit" disabled>改配置</button>
                         </div>
                     </header>
 
-                    <div class="web-report" id="web-report" hidden>
-                        <header class="web-report-head">
+                    <div class="master-report" id="web-report" hidden>
+                        <header class="master-report-head">
                             <span id="web-report-title">校验结果</span>
-                            <span class="web-report-meta mono" id="web-report-meta"></span>
+                            <span class="master-report-meta mono" id="web-report-meta"></span>
                             <button type="button" class="btn btn-sm btn-quiet" id="web-report-close">收起</button>
                         </header>
-                        <pre class="web-report-out mono" id="web-report-out"></pre>
+                        <pre class="master-report-out mono" id="web-report-out"></pre>
                     </div>
 
-                    <p class="web-note" id="web-warn" hidden></p>
+                    <p class="master-note" id="web-warn" hidden></p>
 
                     <div class="table-wrap table-wrap-plain web-sites">
                         <table class="atable wtable" id="wtable">
@@ -342,15 +317,15 @@
                         </div>
                     </div>
 
-                    <div class="web-editor" id="web-editor" hidden>
-                        <div class="web-editor-bar">
+                    <div class="master-editor" id="web-editor" hidden>
+                        <div class="master-editor-bar">
                             <input type="text" class="control control-grow mono" id="web-editor-path" spellcheck="false" placeholder="配置文件路径">
                             <button type="button" class="btn btn-sm" id="web-editor-load">读取</button>
                             <button type="button" class="btn btn-sm btn-primary" id="web-editor-save">保存</button>
                             <button type="button" class="btn btn-sm btn-quiet" id="web-editor-close">收起</button>
                         </div>
                         <p class="note" id="web-editor-hint">保存前会先备份，写入后自动校验；校验不通过就写回原内容。</p>
-                        <textarea class="web-editor-text mono" id="web-editor-text" spellcheck="false" placeholder="点「读取」载入文件内容"></textarea>
+                        <textarea class="master-editor-text mono" id="web-editor-text" spellcheck="false" placeholder="点「读取」载入文件内容"></textarea>
                     </div>
                 </div>
             </div>
@@ -358,31 +333,31 @@
 
         <!-- 数据库视图 -->
         <section class="view view-db" id="view-db" aria-label="数据库" hidden>
-            <div class="web-bar">
+            <div class="master-bar">
                 <p class="note" id="db-mode">读取中…</p>
-                <div class="web-tools">
+                <div class="master-tools">
                     <button type="button" class="btn btn-sm" id="db-refresh">刷新</button>
                 </div>
             </div>
-            <div class="web-body">
-                <aside class="web-side" aria-label="实例列表">
-                    <div class="web-list" id="db-list"></div>
-                    <div class="web-list-empty" id="db-list-empty" hidden>
+            <div class="master-body">
+                <aside class="master-side" aria-label="实例列表">
+                    <div class="master-list" id="db-list"></div>
+                    <div class="master-list-empty" id="db-list-empty" hidden>
                         <strong>没有发现数据库</strong>
                         <span>在 <code>[daemon.dbstack.instances]</code> 里登记引擎与配置路径即可纳管。</span>
                     </div>
                 </aside>
-                <div class="web-main">
-                    <header class="web-head">
-                        <div class="web-head-text">
-                            <div class="web-title-line">
+                <div class="master-main">
+                    <header class="master-head">
+                        <div class="master-head-text">
+                            <div class="master-title-line">
                                 <span class="dot" id="db-dot" data-state="stopped"></span>
                                 <h2 id="db-name">未选择实例</h2>
-                                <span class="web-badges" id="db-badges"></span>
+                                <span class="master-badges" id="db-badges"></span>
                             </div>
-                            <p class="web-path mono" id="db-paths"></p>
+                            <p class="master-path mono" id="db-paths"></p>
                         </div>
-                        <div class="web-actions">
+                        <div class="master-actions">
                             <button type="button" class="btn btn-sm" id="db-start" disabled>启动</button>
                             <button type="button" class="btn btn-sm" id="db-stop" disabled>停止</button>
                             <button type="button" class="btn btn-sm" id="db-restart" disabled>重启</button>
@@ -393,21 +368,21 @@
                         </div>
                     </header>
 
-                    <div class="web-report" id="db-report" hidden>
-                        <header class="web-report-head">
+                    <div class="master-report" id="db-report" hidden>
+                        <header class="master-report-head">
                             <span id="db-report-title">巡检结果</span>
-                            <span class="web-report-meta mono" id="db-report-meta"></span>
+                            <span class="master-report-meta mono" id="db-report-meta"></span>
                             <button type="button" class="btn btn-sm btn-quiet" id="db-report-close">收起</button>
                         </header>
                         <ul class="db-findings" id="db-report-list"></ul>
                     </div>
 
-                    <p class="web-note" id="db-warn" hidden></p>
+                    <p class="master-note" id="db-warn" hidden></p>
 
                     <div class="db-console" id="db-console" hidden>
                         <div class="db-console-bar">
                             <span class="db-config-title">查询控制台</span>
-                            <span class="web-report-meta mono" id="db-console-meta"></span>
+                            <span class="master-report-meta mono" id="db-console-meta"></span>
                             <button type="button" class="btn btn-sm btn-quiet" id="db-console-close">收起</button>
                         </div>
                         <textarea class="db-console-input mono" id="db-console-input" rows="3" spellcheck="false" aria-label="语句" placeholder="SELECT * FROM notes LIMIT 10;"></textarea>
@@ -431,7 +406,7 @@
                     <div class="db-backups" id="db-backups" hidden>
                         <div class="db-console-bar">
                             <span class="db-config-title">备份</span>
-                            <span class="web-report-meta mono" id="db-backups-meta"></span>
+                            <span class="master-report-meta mono" id="db-backups-meta"></span>
                             <button type="button" class="btn btn-sm btn-primary" id="db-backup-run">立即备份</button>
                             <button type="button" class="btn btn-sm btn-quiet" id="db-backups-close">收起</button>
                         </div>
@@ -469,17 +444,17 @@
                         </div>
                     </div>
 
-                    <div class="web-editor db-config" id="db-config" hidden>
-                        <div class="web-editor-bar">
+                    <div class="master-editor db-config" id="db-config" hidden>
+                        <div class="master-editor-bar">
                             <span class="db-config-title mono" id="db-config-title">—</span>
-                            <span class="web-report-meta mono" id="db-config-meta"></span>
+                            <span class="master-report-meta mono" id="db-config-meta"></span>
                             <button type="button" class="btn btn-sm" id="db-config-edit">编辑</button>
                             <button type="button" class="btn btn-sm btn-primary" id="db-config-save" hidden>保存</button>
                             <button type="button" class="btn btn-sm" id="db-config-reload">重载生效</button>
                             <button type="button" class="btn btn-sm btn-quiet" id="db-config-close">收起</button>
                         </div>
                         <p class="note" id="db-config-hint"></p>
-                        <pre class="web-editor-text mono db-config-text" id="db-config-path"></pre>
+                        <pre class="master-editor-text mono db-config-text" id="db-config-path"></pre>
                         <textarea class="db-config-editor mono" id="db-config-body" spellcheck="false" aria-label="配置内容" hidden></textarea>
                         <ul class="db-findings" id="db-config-findings" hidden></ul>
                     </div>

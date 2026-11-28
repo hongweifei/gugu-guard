@@ -31,7 +31,21 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: cargo clippy (告警即失败)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        shell: bash
+        run: cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee clippy.log
+
+      - name: 记录 clippy 诊断 (失败时写入任务摘要)
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f clippy.log ]; then
+            {
+              echo '### clippy 诊断'
+              echo '```'
+              head -200 clippy.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: cargo test
         run: cargo test --workspace

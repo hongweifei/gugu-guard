@@ -69,7 +69,15 @@ pub fn resolve_relative_path(path: &std::path::Path, base: &std::path::Path) -> 
 
 #[must_use]
 pub fn path_to_forward_slashes(path: &std::path::Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+    // Windows 的 canonicalize 会带回 `\\?\`（verbatim）前缀，展示与接口都不需要它；
+    // UNC 路径的前缀形态是 `\\?\UNC\`，剥掉后要补回 `\\`。
+    let text = path.to_string_lossy();
+    let trimmed = text
+        .strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .or_else(|| text.strip_prefix(r"\\?\").map(str::to_string))
+        .unwrap_or_else(|| text.to_string());
+    trimmed.replace('\\', "/")
 }
 
 /// 若 `path` 位于 `base` 目录下，返回其相对路径 (正斜杠形式)；否则原样返回。
@@ -90,5 +98,26 @@ pub fn relativize_path(path: &std::path::Path, base: &std::path::Path) -> PathBu
         PathBuf::from(&ps[prefix_len..])
     } else {
         path.to_path_buf()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_verbatim_prefixes_are_dropped() {
+        #[cfg(windows)]
+        {
+            let local = path_to_forward_slashes(std::path::Path::new(r"\\?\D:\data\app.conf"));
+            assert_eq!(local, "D:/data/app.conf");
+            let unc = path_to_forward_slashes(std::path::Path::new(r"\\?\UNC\srv\share\a.conf"));
+            assert_eq!(unc, "//srv/share/a.conf");
+        }
+        #[cfg(not(windows))]
+        {
+            let local = path_to_forward_slashes(std::path::Path::new("/etc/nginx/nginx.conf"));
+            assert_eq!(local, "/etc/nginx/nginx.conf");
+        }
     }
 }

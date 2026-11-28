@@ -27,6 +27,7 @@
 - **异常通知** — 退出后不再拉起 / 健康判定不健康 / 被自动拉起 / 内存超限 均可推送到钉钉、企微、飞书自定义机器人或自建 webhook
 - **直接执行** — 命令默认不经 shell 直接启动，带空格/特殊字符的参数不会被拆碎或注入；需要 shell 特性时设 `shell = true`
 - **文件管理** — 白名单目录内的浏览器：目录浏览、文本预览（UTF-8 / GBK 自动解码）、原始文件下载与目录打包下载（zip 流式）、上传（拖拽、整目录、大文件分片续传、实时进度与取消）、归档解压（zip / tar / tar.gz，解到旁边的同名目录，覆盖需确认）、剪切与粘贴（同节点即移动，跨节点由中心节点搬运）、新建目录与空文件、改名/移动、复制、删除；写操作默认关闭，开启后受白名单与 API Key 双重约束，所有写操作进审计
+- **Web 服务器管理（nginx / OpenResty / Caddy）** — 纳管本机的 Web 服务实例：引擎与版本、运行状态、PID、监听端口，以及站点清单（域名、监听、根目录、上游、TLS、来源文件与行号）；`nginx -t` / `caddy validate` 校验配置，`nginx -s reload` / `caddy reload` 让运行中的实例重新加载；面板里可以直接改配置，先备份再写入，写入后自动校验，不通过立刻回滚。写开关 `daemon.webstack.write` 默认关闭，只读时看实例、看站点、跑校验照常可用
 - **文件浏览器** — 服务端文件浏览，快速选择工作目录和可执行文件
 - **API Key 认证** — 可选的 API Key 保护，WebUI 登录界面
 - **CORS 配置** — 可限制允许的跨域来源
@@ -216,6 +217,14 @@ gugu fs mv <FROM> <TO> --from-node edge
                                   # 跨节点搬运：源在 edge，目标在当前 --node 的节点
 gugu fs cp <FROM> <TO> [--overwrite]   # 复制文件或目录
 gugu fs rm <PATH> [-r]            # 删除，目录需加 -r
+gugu web list [--json]            # 纳管的 Web 服务器：引擎、版本、状态、端口、站点数
+gugu web status <name> [--json]   # 实例详情与站点明细
+gugu web sites <name> [--json]    # 只看站点：域名、监听、根目录、上游、TLS、来源行
+gugu web test <name>              # 校验配置（nginx -t / caddy validate），不改动任何文件
+gugu web reload <name>            # 让运行中的实例重新加载配置（需 daemon.webstack.write）
+gugu web config <name> [--path P] # 打印配置文件内容，缺省为主配置
+gugu web save <name> [--path P] [--file F]
+                                  # 写入配置：备份 → 校验 → 失败回滚；缺省从标准输入读
 gugu add <name> -x "node app.js"  # 添加进程
 gugu remove <name>                # 移除进程
 gugu reload                       # 重新加载配置文件
@@ -308,6 +317,13 @@ gugu add frontend -x "bun run dev" \
 | POST | `/api/v1/fs/rename` | 改名或移动 `{from, to, overwrite}` |
 | POST | `/api/v1/fs/copy` | 复制文件或目录 `{from, to, overwrite}` |
 | DELETE | `/api/v1/fs?path=...&recursive=false` | 删除；目录需显式 `recursive=true` |
+| GET | `/api/v1/webstack` | 纳管的 Web 服务器实例、是否可写与配置项问题 |
+| GET | `/api/v1/webstack/{name}` | 实例详情：引擎、版本、状态、端口、站点明细与解析告警 |
+| GET | `/api/v1/webstack/{name}/sites` | 站点清单（域名、监听、根目录、上游、TLS、来源行） |
+| POST | `/api/v1/webstack/{name}/test` | 校验配置（`nginx -t` / `caddy validate`），返回命令、输出与耗时 |
+| POST | `/api/v1/webstack/{name}/reload` | 重载配置（需 `daemon.webstack.write`） |
+| GET | `/api/v1/webstack/{name}/config?path=...` | 读配置文件（缺省主配置，路径限制在配置目录内） |
+| PUT | `/api/v1/webstack/{name}/config` | 写配置文件 `{content, path?}`：备份 → 校验 → 失败回滚，校验不过返回 422 |
 | POST | `/api/v1/reload` | 重新加载配置 |
 | POST | `/api/v1/shutdown` | 优雅停止守护进程（先停所有子进程） |
 | WS | `/api/v1/ws` | 实时状态推送 |
@@ -328,7 +344,7 @@ gugu-guard/
 │   ├── index.html
 │   ├── css/        # tokens(设计令牌) / layout(骨架与视图) / components(通用控件) / panels(面板与表格细节)
 │   └── js/         # core(状态/接口/实时通道/格式化) · ui(基件/浮层栈/对话框/抽屉/提示)
-│                   # views(侧栏/顶栏/统计/分组/进程表格/文件) · panels(概览/日志/指标/审计/终端)
+│                   # views(侧栏/顶栏/统计/分组/进程表格/文件/Web 服务) · panels(概览/日志/指标/审计/终端)
 │                   # forms(字段/动态行/健康检查/网络/告警/文件浏览/表单主体) · main(接线与启动)
 ├── config.example.toml
 └── Cargo.toml      # Workspace 根配置
@@ -525,6 +541,58 @@ flowchart LR
 - **多节点** — 选中从节点时，文件视图经中心节点代理访问那台机器的白名单；上传、分片追加、解压与打包下载都按流转发，不受代理 4 MB 请求体上限约束。跨节点搬运的方向相反：一次请求要同时动两台机器，中心节点自己调用两端的接口，不经过 `/nodes/{id}` 代理
 - **安全门槛** — 开启写权限、监听非回环地址、又没有配置 `api_key` 时守护进程拒绝启动；只读模式不做这条限制。启动日志会打印白名单根数与「可读写 / 只读」
 - **体检** — `gugu check` 打印每个根目录是否存在；空条目直接算配置错误
+
+### Web 服务器（nginx / OpenResty / Caddy）
+
+```toml
+[daemon.webstack]
+# 写开关（默认关闭）。关闭时看实例、看站点、跑校验都不受影响；
+# 开启后才能重载与改配置，此时监听非回环地址必须配置 daemon.api_key。
+write = false
+
+[[daemon.webstack.instances]]
+name = "main"                          # 实例名：gugu web 与面板都用它
+kind = "nginx"                         # nginx / openresty / caddy，缺省按二进制路径推断
+binary = "C:/nginx/nginx.exe"          # 二进制；相对路径以配置文件所在目录为基准
+config = "C:/nginx/conf/nginx.conf"    # 主配置，同上
+# admin = "http://127.0.0.1:2019"      # 仅 Caddy：管理接口地址，非默认端口时填
+```
+
+这个模块负责「看清配置、验证配置、让运行中的实例重载、必要时改配置」，起停交给已有的进程管理。
+一个实例都没登记时按常见安装位置自动发现（`/etc/nginx`、`/usr/local/nginx`、`/usr/local/openresty`、
+`/opt/homebrew/etc/nginx`、`/etc/caddy`、`C:/nginx`、`C:/openresty`、`C:/Program Files/nginx`、`C:/caddy`，
+以及 PATH 里的 `nginx` / `caddy`），因此只读能力零配置可用。
+
+- **站点抽取** — nginx 按字符扫描配置文本，`include` 就地展开（相对路径以主配置目录为基准，与 nginx 的
+  `conf_prefix` 一致，通配符按文件名匹配，嵌套有层数与体量上限），取出 `http` / `stream` 块里的 `server`
+  以及直接写在顶层的 `server`；`upstream` 里的 `server` 是上游成员，不算站点。域名取 `server_name`，
+  监听原样保留（如 `443 ssl`），静态根取 `root`，上游取 `location` 内第一个 `proxy_pass`，
+  `listen ... ssl` 与 `ssl_certificate` 都算启用 TLS。Caddy 认站点地址块，块内的 `root` / `reverse_proxy` / `tls`
+  落进同一套模型，全局选项块整体跳过。每条站点都带来源文件与行号，点开就能改那份文件
+- **校验与重载** — 固定二进制加固定参数直接执行，不经 shell：`nginx -t -c <配置>`、`nginx -s reload -c <配置>`、
+  `caddy validate --config <Caddyfile> --adapter caddyfile`、`caddy reload --config ... --adapter caddyfile`
+  （配了 `admin` 时追加 `--address`）。输出写进临时文件再读，避免管道塞满阻塞；校验 15 秒、重载 20 秒超时即结束进程；
+  输出截断在 8 KiB 并标注，返回体里保留命令原文，贴进终端即可复现
+- **改配置** — 写入范围限定在实例主配置所在目录：先做词法规范化挡住 `..`，再解析真实路径挡住指向目录之外的软链，
+  目标必须是已存在的文件，单文件上限 2 MiB。写入前备份为 `<文件名>.gugu-bak-<YYYYMMDD-HHMMSS>`，同一文件保留最近 10 份
+- **回滚** — 写入后立即校验，不通过就写回原内容并删掉本次备份，接口返回 422 且正文是工具原话；实例始终跑在旧配置上
+- **审计** — `web.test`（校验 Web 配置）、`web.reload`（重载 Web 服务）、`web.save`（保存 Web 配置），
+  对象记实例名，结果与耗时同其他写操作一致
+- **安全门槛** — `write = true` 且监听非回环地址又没有 `daemon.api_key` 时，守护进程拒绝启动：写权限等于允许
+  改动 nginx / Caddy 配置并触发热载，这三条出路（配 Key、只听回环、关掉写开关）必须选一条
+- **配置项问题只展示不阻断** — 登记的实例缺二进制、缺配置或名字重复时，问题写进列表的 `problems` 与实例的 `problem`，
+  守护进程照常启动，其余实例照常可用
+
+```mermaid
+flowchart TD
+    A["PUT /api/v1/webstack/{name}/config"] --> B["路径解析：限制在主配置目录内，软链展开后仍需落在目录里"]
+    B --> C["备份为 文件名.gugu-bak-时间戳"]
+    C --> D["写入新内容"]
+    D --> E["执行校验：nginx -t / caddy validate"]
+    E -->|通过| F["保留新内容，清理超过 10 份的旧备份，返回 200"]
+    E -->|未通过| G["写回原内容并删除本次备份"]
+    G --> H["返回 422，正文是工具输出"]
+```
 
 ### WebUI 内置终端
 

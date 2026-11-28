@@ -25,11 +25,13 @@ import { initUpdate, refreshUpdateBadge } from './panels/update.js';
 import { initFsPicker } from './forms/fs.js';
 import { initPrompt } from './ui/prompt.js';
 import { initFiles, filesActivate, filesDeactivate, filesReset } from './views/files.js';
+import { initWebstack, webstackActivate, webstackReset } from './views/webstack.js';
 import { initProcessForm, openProcessForm } from './forms/process.js';
 
 const VIEWS = {
     processes: 'view-processes',
     files: 'view-files',
+    web: 'view-web',
     audit: 'view-audit',
     terminal: 'view-terminal',
 };
@@ -68,6 +70,7 @@ function boot() {
     });
     initLogs();
     initFiles();
+    initWebstack();
     initAudit();
     initTerminal();
     initUpdate({ onRestarted: afterUpdateRestart });
@@ -140,6 +143,7 @@ async function switchNode(id) {
     disconnectLive();
     closeDrawer();
     filesReset();
+    webstackReset();
     setProcesses([]);
     setStatusFilter('all');
     setGroupFilter(null);
@@ -171,6 +175,7 @@ function navigate(next) {
     } else {
         filesDeactivate();
     }
+    if (next === 'web') webstackActivate();
     if (next === 'terminal') {
         terminalActivate();
     } else {

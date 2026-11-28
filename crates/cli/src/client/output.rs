@@ -599,3 +599,130 @@ fn format_duration(millis: u64) -> String {
         format!("{:.1} s", millis as f64 / 1000.0)
     }
 }
+
+// ── Web 服务器 ─────────────────────────────────────────
+
+/// 实例列表：一眼看清哪个在跑、监听什么、配置在哪。
+pub(crate) fn print_web_instances(instances: &[gugu_core::webstack::InstanceView], write: bool) {
+    let mode = if write { "可写" } else { "只读" };
+    println!("纳管 {} 个实例（{mode}）", instances.len());
+    if instances.is_empty() {
+        println!(
+            "没有发现实例：在 gugu.toml 的 [[daemon.webstack.instances]] 里登记 binary 与 config"
+        );
+        return;
+    }
+    let mut table = new_table(vec!["实例", "引擎", "版本", "状态", "站点", "监听", "配置"]);
+    for item in instances {
+        let status = if item.problem.is_some() {
+            "不可用".to_string()
+        } else if item.running {
+            match item.pid {
+                Some(pid) => format!("运行中 · pid {pid}"),
+                None => "运行中".to_string(),
+            }
+        } else {
+            "已停止".to_string()
+        };
+        let listening = ports(&item.listening);
+        table.add_row(vec![
+            Cell::new(&item.name),
+            Cell::new(&item.engine),
+            Cell::new(item.version.as_deref().unwrap_or("-")),
+            Cell::new(status),
+            Cell::new(item.site_count),
+            Cell::new(listening),
+            Cell::new(&item.config),
+        ]);
+    }
+    println!("{table}");
+    for item in instances {
+        if let Some(problem) = &item.problem {
+            println!("{}：{problem}", item.name);
+        } else if let Some(error) = &item.config_error {
+            println!("{}：{error}", item.name);
+        }
+    }
+}
+
+/// 实例详情：先给配置、二进制与状态，再列站点。
+pub(crate) fn print_web_detail(detail: &gugu_core::webstack::InstanceDetail) {
+    let view = &detail.view;
+    println!(
+        "{}（{} {}）",
+        view.name,
+        view.engine,
+        view.version.as_deref().unwrap_or("版本未知")
+    );
+    println!("  配置: {}", view.config);
+    println!("  二进制: {}", view.binary);
+    let status = if view.problem.is_some() {
+        "不可用".to_string()
+    } else if view.running {
+        match view.pid {
+            Some(pid) => format!("运行中 · pid {pid}"),
+            None => "运行中".to_string(),
+        }
+    } else {
+        "已停止".to_string()
+    };
+    println!("  状态: {status}");
+    if !view.listening.is_empty() {
+        println!("  监听: {}", ports(&view.listening));
+    }
+    if let Some(problem) = &view.problem {
+        println!("  问题: {problem}");
+    }
+    println!();
+    print_web_sites(&detail.sites);
+    for warning in &detail.warnings {
+        eprintln!("解析告警: {warning}");
+    }
+}
+
+/// 站点表格：域名、监听、静态根、上游与来源文件行。
+pub(crate) fn print_web_sites(sites: &[gugu_core::webstack::Site]) {
+    if sites.is_empty() {
+        println!("（没有解析到站点）");
+        return;
+    }
+    let mut table = new_table(vec!["域名", "监听", "根目录", "上游", "TLS", "来源"]);
+    for site in sites {
+        let names = if site.names.is_empty() {
+            "-".to_string()
+        } else {
+            site.names.join(" ")
+        };
+        let listen = site.listen.join(" ");
+        table.add_row(vec![
+            Cell::new(names),
+            Cell::new(listen),
+            Cell::new(site.root.as_deref().unwrap_or("")),
+            Cell::new(site.upstream.as_deref().unwrap_or("")),
+            Cell::new(if site.ssl { "是" } else { "" }),
+            Cell::new(format!("{}:{}", site.file, site.line)),
+        ]);
+    }
+    println!("{table}");
+}
+
+/// 校验与重载共用一段输出：命令、耗时与工具原话。
+pub(crate) fn print_web_check(report: &gugu_core::webstack::CheckReport) {
+    println!(
+        "{}：{}（{} ms）",
+        if report.ok { "通过" } else { "未通过" },
+        report.command,
+        report.elapsed_ms
+    );
+    if !report.output.is_empty() {
+        println!("{}", report.output);
+    }
+}
+
+fn ports(values: &[u16]) -> String {
+    values
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}

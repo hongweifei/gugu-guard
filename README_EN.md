@@ -27,6 +27,7 @@ A cross-platform process guardian and manager built with Rust. Manage your servi
 - **Alerts** — notify on unrecoverable exit / unhealthy verdict / successful auto-restart / memory-limit restart via DingTalk, WeCom, Feishu custom bots or your own webhook
 - **Direct Execution** — Commands launch without a shell by default, so args with spaces or special characters aren't split or injected; set `shell = true` for shell features
 - **File Management** — Browser over whitelisted directories: listing, text preview (UTF-8 / GBK auto-decoded), raw downloads and zip archives of whole directories, uploads (drag and drop, whole folders, chunked resume for large files, live progress and cancel), archive extraction (zip / tar / tar.gz into a sibling folder, overwrite confirmed), cut and paste (a move on the same node, a hub-driven transfer across nodes), creating directories and empty files, rename/move, copy, delete. Writes are off by default; once enabled they sit behind both the whitelist and the API key, and every write is audited
+- **Web Server Management (nginx / OpenResty / Caddy)** — Manage the local web server instances: engine and version, running state, PID, listening ports, and the site list (domains, listen directives, document roots, upstreams, TLS, source file and line); validate with `nginx -t` / `caddy validate` and reload with `nginx -s reload` / `caddy reload`. The panel also edits configs: back up, write, then validate automatically, rolling back on failure. The write switch `daemon.webstack.write` is off by default; read-only mode still lists instances and sites and runs validation
 - **File Browser** — Server-side file browsing for quick directory and executable selection
 - **API Key Auth** — Optional API key protection with WebUI login dialog
 - **CORS Config** — Configurable allowed cross-origin origins
@@ -215,6 +216,14 @@ gugu fs mv <FROM> <TO> --from-node edge
                                   # Cross-node move: source lives on edge, target on the current --node
 gugu fs cp <FROM> <TO> [--overwrite]   # Copy a file or a directory
 gugu fs rm <PATH> [-r]            # Delete; directories need -r
+gugu web list [--json]            # Managed web servers: engine, version, state, ports, site count
+gugu web status <name> [--json]   # Instance detail with its sites
+gugu web sites <name> [--json]    # Sites only: domains, listen, root, upstream, TLS, source line
+gugu web test <name>              # Validate config (nginx -t / caddy validate); changes nothing
+gugu web reload <name>            # Make the running instance reload its config (needs daemon.webstack.write)
+gugu web config <name> [--path P] # Print a config file; the main config by default
+gugu web save <name> [--path P] [--file F]
+                                  # Write a config: back up, validate, roll back on failure; stdin by default
 gugu add <name> -x "node app.js"  # Add a process
 gugu remove <name>                # Remove a process
 gugu reload                       # Reload config file
@@ -309,6 +318,13 @@ cgroup v2 hard limits on Linux and Job Object limits on Windows (see
 | POST | `/api/v1/fs/rename` | Rename or move `{from, to, overwrite}` |
 | POST | `/api/v1/fs/copy` | Copy a file or directory `{from, to, overwrite}` |
 | DELETE | `/api/v1/fs?path=...&recursive=false` | Delete; directories require `recursive=true` |
+| GET | `/api/v1/webstack` | Managed web server instances, whether writes are enabled, and config problems |
+| GET | `/api/v1/webstack/{name}` | Instance detail: engine, version, state, ports, sites and parse warnings |
+| GET | `/api/v1/webstack/{name}/sites` | Site list (domains, listen, root, upstream, TLS, source line) |
+| POST | `/api/v1/webstack/{name}/test` | Validate config (`nginx -t` / `caddy validate`); returns command, output and elapsed time |
+| POST | `/api/v1/webstack/{name}/reload` | Reload config (requires `daemon.webstack.write`) |
+| GET | `/api/v1/webstack/{name}/config?path=...` | Read a config file (main config by default, confined to the config directory) |
+| PUT | `/api/v1/webstack/{name}/config` | Write a config `{content, path?}`: back up, validate, roll back on failure (422) |
 | POST | `/api/v1/reload` | Reload config |
 | POST | `/api/v1/shutdown` | Graceful daemon shutdown (stops all children first) |
 | WS | `/api/v1/ws` | Real-time status |
@@ -328,7 +344,7 @@ gugu-guard/
 │   ├── index.html
 │   ├── css/        # tokens(design tokens) / layout(shell & views) / components(shared controls) / panels(panels & tables)
 │   └── js/         # core(state/API/live channel/formatting) · ui(primitives/overlay stack/dialog/drawer/toast)
-│                   # views(sidebar/topbar/stats/groups/process table/files) · panels(overview/logs/metrics/audit/terminal)
+│                   # views(sidebar/topbar/stats/groups/process table/files/web servers) · panels(overview/logs/metrics/audit/terminal)
 │                   # forms(fields/dynamic rows/health/network/alerts/file browser/form body) · main(wiring & boot)
 ├── config.example.toml
 └── Cargo.toml      # Workspace root config
@@ -359,6 +375,7 @@ unknown keys the same way.
 | `daemon.web.fs_roots` | string[] | `[]` | File-management whitelist; empty means unrestricted, otherwise only these roots and their subdirectories |
 | `daemon.web.fs_write` | bool | `false` | Allow file writes (upload, create, rename, copy, delete); read-only mode still browses, previews and downloads |
 | `daemon.web.terminal` | bool | `false` | Enable the built-in WebUI terminal; a non-loopback bind also requires `api_key` |
+| `daemon.webstack.write` | bool | `false` | Allow reloading instances and writing their configs; a non-loopback bind in this mode also requires `api_key` |
 | `daemon.update.enabled` | bool | `true` | Allow checking and installing; when off the update endpoints refuse outright |
 | `daemon.update.provider` | string | `github` | Release source: `github` / `gitee` / `manifest` |
 | `daemon.update.repo` | string | `hongweifei/gugu-guard` | Repository as `owner/name` |
@@ -591,6 +608,67 @@ flowchart LR
 - **Exposure gate** — enabling writes on a non-loopback bind without an `api_key` makes the daemon refuse
   to start; read-only mode has no such restriction. Startup logs print the root count and read/write mode
 - **Health check** — `gugu check` prints whether each root exists; an empty entry is a config error
+
+### Web Servers (nginx / OpenResty / Caddy)
+
+```toml
+[daemon.webstack]
+# Write switch (default off). Read-only mode still lists instances and sites and runs validation;
+# enabling writes to reload or edit configs makes a non-loopback bind require daemon.api_key.
+write = false
+
+[[daemon.webstack.instances]]
+name = "main"                          # Instance id used by gugu web and the panel
+kind = "nginx"                         # nginx / openresty / caddy; inferred from the binary path when omitted
+binary = "C:/nginx/nginx.exe"          # Binary; relative paths resolve against the config file's directory
+config = "C:/nginx/conf/nginx.conf"    # Main config, same base
+# admin = "http://127.0.0.1:2019"      # Caddy only: admin endpoint when it is not the default
+```
+
+The module covers four things: read the configuration, validate it, make a running instance reload it, and edit it
+when necessary. Start and stop stay with the existing process management. With no instances declared it discovers
+the usual install locations (`/etc/nginx`, `/usr/local/nginx`, `/usr/local/openresty`, `/opt/homebrew/etc/nginx`,
+`/etc/caddy`, `C:/nginx`, `C:/openresty`, `C:/Program Files/nginx`, `C:/caddy`) plus `nginx` / `caddy` on `PATH`,
+so the read-only capabilities need no configuration at all.
+
+- **Site extraction** — nginx configs are scanned character by character and `include` is expanded in place
+  (relative paths resolve against the main config's directory, matching nginx's `conf_prefix`; wildcards match file
+  names, and nesting is bounded). `server` blocks inside `http` / `stream` and those written at the top level are
+  collected; `server` entries inside `upstream` are members, not sites. Domains come from `server_name`, listen
+  values are kept verbatim (`443 ssl`), the root from `root`, the upstream from the first `proxy_pass` inside a
+  `location`, and TLS from either `listen ... ssl` or `ssl_certificate`. For Caddy the site address blocks are
+  parsed and `root` / `reverse_proxy` / `tls` map onto the same model, while the global options block is skipped.
+  Every site carries its source file and line
+- **Validation and reload** — fixed binary plus fixed arguments, never through a shell: `nginx -t -c <config>`,
+  `nginx -s reload -c <config>`, `caddy validate --config <Caddyfile> --adapter caddyfile` and `caddy reload ...`
+  (with `--address` when `admin` is set). Output goes to a temporary file so a full pipe cannot block the child;
+  validation times out at 15 seconds, reload at 20; output is truncated at 8 KiB with a marker, and the response
+  keeps the exact command so it can be replayed in a terminal
+- **Editing** — writes are confined to the instance's config directory: a lexical pass rejects `..`, a real-path
+  pass rejects symlinks leading outside, the target must already exist, and a single file is capped at 2 MiB.
+  The previous content is saved as `<file>.gugu-bak-<YYYYMMDD-HHMMSS>` (numbered on same-second collisions) and the
+  last 10 backups per file are kept
+- **Rollback** — a validation runs right after the write. On failure the original bytes are written back, the new
+  backup is removed, and the request returns 422 with the tool output as the body, so the instance keeps serving the
+  old configuration
+- **Audit** — `web.test`, `web.reload` and `web.save`, with the instance name as the target
+- **Security gate** — `write = true` on a non-loopback bind without `daemon.api_key` makes the daemon refuse to
+  start: write access means changing nginx / Caddy configs and triggering reloads. Set a key, bind loopback, or
+  turn the write switch off
+- **Problems are reported, not fatal** — a declared instance with a missing binary, a missing config or a duplicate
+  name lands in the list's `problems` and the instance's `problem`; the daemon still starts and other instances
+  keep working
+
+```mermaid
+flowchart TD
+    A["PUT /api/v1/webstack/{name}/config"] --> B["Resolve the path inside the config directory; symlinks must stay inside"]
+    B --> C["Back up to file.gugu-bak-timestamp"]
+    C --> D["Write the new content"]
+    D --> E["Validate: nginx -t / caddy validate"]
+    E -->|Passes| F["Keep the new content, prune backups beyond 10, return 200"]
+    E -->|Fails| G["Write the original bytes back and drop this backup"]
+    G --> H["Return 422 with the tool output"]
+```
 
 ### Built-in WebUI Terminal
 

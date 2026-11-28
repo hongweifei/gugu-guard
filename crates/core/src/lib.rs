@@ -13,6 +13,7 @@ pub mod process;
 pub mod sockets;
 pub mod units;
 pub mod update;
+pub mod webstack;
 
 pub use config::AppConfig;
 pub use error::{GuguError, Result};

@@ -31,6 +31,20 @@ port = 9090
 # 监听非回环地址时必须同时配置 daemon.api_key，否则守护进程拒绝启动。
 # terminal = false
 
+# Web 服务器管理 (可选)：纳管 nginx / OpenResty / Caddy，看实例与站点、校验配置、重载、
+# 改配置。一个实例都没登记时按常见安装位置自动发现，只读能力零配置可用。
+[daemon.webstack]
+# 写开关 (默认关闭)。只读时看实例、看站点、跑校验照常可用；
+# 设为 true 才能重载与改配置，且监听非回环地址时必须配置 daemon.api_key。
+# write = false
+
+# [[daemon.webstack.instances]]
+# name = "main"                        # 实例名，gugu web 与面板都用它
+# kind = "nginx"                       # nginx / openresty / caddy，缺省按二进制路径推断
+# binary = "C:/nginx/nginx.exe"        # 二进制；相对路径以本配置文件所在目录为基准
+# config = "C:/nginx/conf/nginx.conf"  # 主配置，同上
+# admin = "http://127.0.0.1:2019"      # 仅 Caddy：管理接口地址，非默认端口时填
+
 # 版本更新 (可选)。侧栏版本号是入口：检查最新发布、一键下载安装、替换后自动重启。
 # 来源 github / gitee 读各自的 release 列表，manifest 读自建 JSON：
 # {"version":"0.2.0","notes":"…","assets":{"windows-x86_64":"https://…/gugu.zip"}}

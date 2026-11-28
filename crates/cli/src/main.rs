@@ -221,6 +221,12 @@ enum Commands {
         action: FsAction,
     },
 
+    #[command(about = "Web 服务器：nginx / OpenResty / Caddy 的站点、校验、重载与配置")]
+    Web {
+        #[command(subcommand)]
+        action: WebAction,
+    },
+
     /// 内部：等旧进程退出后换入新二进制并重启（由更新流程拉起）
     #[command(name = "__apply-update", hide = true)]
     ApplyUpdate {
@@ -387,6 +393,58 @@ enum FsAction {
     },
 }
 
+/// `gugu web` 的子命令：实例名字与 `daemon.webstack.instances` 里的 name 一致。
+#[derive(Subcommand)]
+enum WebAction {
+    #[command(about = "列出纳管的 nginx / OpenResty / Caddy 实例")]
+    List {
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "查看实例详情与站点明细")]
+    Status {
+        name: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "只看站点列表（域名、监听、根目录、上游与来源行）")]
+    Sites {
+        name: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "校验配置（nginx -t / caddy validate），不改动任何文件")]
+    Test { name: String },
+
+    #[command(about = "让运行中的实例重新加载配置（需 daemon.webstack.write）")]
+    Reload { name: String },
+
+    #[command(about = "打印配置文件内容，缺省为主配置")]
+    Config {
+        name: String,
+        /// 配置文件路径；相对路径以实例主配置目录为基准
+        #[arg(long)]
+        path: Option<String>,
+    },
+
+    #[command(about = "写入配置文件：备份 → 校验 → 失败自动回滚（需 daemon.webstack.write）")]
+    Save {
+        name: String,
+        /// 配置文件路径；相对路径以实例主配置目录为基准
+        #[arg(long)]
+        path: Option<String>,
+        /// 从本地文件读取内容；缺省从标准输入读
+        #[arg(short, long)]
+        file: Option<PathBuf>,
+    },
+}
+
 #[derive(Subcommand)]
 enum DaemonAction {
     #[command(about = "后台启动守护进程（分离运行，日志进文件）")]
@@ -454,6 +512,7 @@ async fn main() -> Result<()> {
         | Commands::Audit { .. }
         | Commands::Update { .. }
         | Commands::Fs { .. }
+        | Commands::Web { .. }
         | Commands::Reload) => {
             let server_url = client::get_server_url(&config_path, cli.server.as_deref())?;
             let api_key = client::get_api_key(&config_path, cli.api_key.as_deref())?;

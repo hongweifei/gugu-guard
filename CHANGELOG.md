@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### Web 服务器管理（nginx / OpenResty / Caddy）
+
+- **实例与站点** —— `[daemon.webstack.instances]` 登记实例的二进制、主配置与（仅 Caddy）管理接口地址；一个都没登记时按常见安装位置与 PATH 自动发现，只读能力零配置可用。列表给出引擎、版本（缓存 60 秒）、运行状态、PID、监听端口与站点数；配置项缺二进制、缺配置或重名只记进 `problems`，不阻断守护进程启动
+- **站点抽取** —— nginx 按字符扫描配置文本，`include` 就地展开（相对主配置目录，与 nginx 的 `conf_prefix` 一致；通配符按文件名匹配，嵌套有层数与体量上限），取 `http` / `stream` 块里的 `server` 与顶层 `server`，`upstream` 成员不算站点；域名、监听（原样如 `443 ssl`）、`root`、`location` 内首个 `proxy_pass`、TLS 与来源文件行号进入统一模型。Caddyfile 认站点地址块（含多地址、`:8080`、`https://`、`{$ENV}` 占位符与单行块），块内 `root` / `reverse_proxy` / `tls` 落到同一模型，全局选项块整体跳过
+- **校验与重载** —— `nginx -t -c <配置>`、`nginx -s reload -c <配置>`、`caddy validate --config <Caddyfile> --adapter caddyfile`、`caddy reload ...`（配了 `admin` 追加 `--address`）。固定二进制加固定参数直接执行，不经 shell；输出重定向到临时文件再读，避免管道阻塞；校验 15 秒、重载 20 秒超时即结束进程；输出截断 8 KiB 并标注，返回体保留可复现的命令原文
+- **改配置与回滚** —— 写入范围限定在实例主配置所在目录：词法规范化挡 `..`，真实路径挡目录外的软链，目标必须是已存在文件，单文件上限 2 MiB。写入前备份 `<文件名>.gugu-bak-<YYYYMMDD-HHMMSS>`（同秒冲突加序号），同一文件保留最近 10 份；写入后立即校验，不通过就写回原内容并删除本次备份，返回 422 且正文是工具输出
+- **接口** —— `GET /api/v1/webstack`、`GET /api/v1/webstack/{name}`、`GET /api/v1/webstack/{name}/sites`、`POST .../test`、`POST .../reload`、`GET .../config?path=`、`PUT .../config`；执行外部命令走阻塞线程池
+- **权限** —— 新增 `daemon.webstack.write`（默认 `false`）控制重载与写配置；开启后监听非回环地址又没有 `daemon.api_key` 时守护进程拒绝启动
+- **CLI** —— `gugu web list` / `status` / `sites` / `test` / `reload` / `config` / `save`，列表、详情与站点支持 `--json`；`save` 从 `--file` 或标准输入读内容
+- **WebUI** —— 新增「Web 服务」视图：左侧实例卡片（状态、监听端口、站点数、配置问题），右侧站点表与校验/重载按钮，改配置在面板内完成；校验与重载结果连同命令、耗时与工具输出就地展示，只读模式禁用重载并提供说明
+- **审计** —— 新增 `web.test`（校验 Web 配置）、`web.reload`（重载 Web 服务）、`web.save`（保存 Web 配置），对象记实例名
+- **配置项** —— 新增 `[daemon.webstack]`（`write`）与 `[[daemon.webstack.instances]]`（`name` / `kind` / `binary` / `config` / `admin`），实例路径的相对写法以配置文件所在目录为基准
+
 ## [0.2.0] - 2026-11-28
 
 自 0.1.0 起累计多批：服务可观测性（指标时序、退出日志、端口预检、连接数、带宽）、依赖就绪探针与日志告警、日志结构化与编码、资源硬限、未知配置键告警、操作审计、文件管理（浏览、打包下载、分片上传、解压、剪切粘贴与跨节点搬运）、WebUI 内置终端与整体重构、多节点、版本更新。0.x 阶段不追求向后兼容：配置新增字段、API 新增接口、结构体新增字段。

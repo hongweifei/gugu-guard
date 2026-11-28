@@ -27,6 +27,18 @@ pub enum GuguError {
     InvalidPath(String),
     #[error("文件管理处于只读模式：在 gugu.toml 里把 daemon.web.fs_write 设为 true 才能修改文件")]
     ReadOnly,
+    /// Web 服务器实例的配置或重载被拒：写开关关闭。
+    #[error("Web 服务器管理处于只读模式：在 gugu.toml 里把 daemon.webstack.write 设为 true 才能重载或修改配置")]
+    WebReadOnly,
+    /// 目标文件落在实例配置目录之外。
+    #[error("路径不在 Web 服务器配置目录之内: {0}")]
+    WebPathDenied(String),
+    /// 校验或重载失败：正文是工具原话，便于直接贴进工单。
+    #[error("{0}")]
+    WebFailed(String),
+    /// 配置语法或内容不合法：写入后校验失败也走这里。
+    #[error("{0}")]
+    ConfigInvalid(String),
     #[error("循环依赖检测: {0}")]
     CyclicDependency(String),
 }

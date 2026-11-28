@@ -51,6 +51,10 @@
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6.4a2 2 0 012-2h3l1.9 2h6.1a2 2 0 012 2v6.2a2 2 0 01-2 2h-11a2 2 0 01-2-2V6.4z"/></svg>
                 <span>文件</span>
             </button>
+            <button type="button" class="nav-item" data-view="web" id="nav-web">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.3 3.3 4.8 3.3 7.5s-1.1 5.2-3.3 7.5C7.8 15.2 6.7 12.7 6.7 10S7.8 4.8 10 2.5z"/></svg>
+                <span>Web 服务</span>
+            </button>
             <button type="button" class="nav-item" data-view="terminal" id="nav-terminal">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="M6 8l2.4 2-2.4 2M11 12h3"/></svg>
                 <span>终端</span>
@@ -265,6 +269,84 @@
                 <div class="files-drop-inner">
                     <strong>松开鼠标开始上传</strong>
                     <span>文件与文件夹都落在当前目录（<span id="files-drop-path"></span>）</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Web 服务视图 -->
+        <section class="view view-web" id="view-web" aria-label="Web 服务器" hidden>
+            <div class="web-bar">
+                <p class="note" id="web-mode">读取中…</p>
+                <div class="web-tools">
+                    <button type="button" class="btn btn-sm" id="web-refresh">刷新</button>
+                </div>
+            </div>
+            <div class="web-body">
+                <aside class="web-side" aria-label="实例列表">
+                    <div class="web-list" id="web-list"></div>
+                    <div class="web-list-empty" id="web-list-empty" hidden>
+                        <strong>没有发现 Web 服务器</strong>
+                        <span>在 <code>[daemon.webstack.instances]</code> 里登记 nginx / Caddy 的二进制与配置路径即可纳管。</span>
+                    </div>
+                </aside>
+                <div class="web-main">
+                    <header class="web-head">
+                        <div class="web-head-text">
+                            <div class="web-title-line">
+                                <span class="dot" id="web-dot" data-state="stopped"></span>
+                                <h2 id="web-name">未选择实例</h2>
+                                <span class="web-badges" id="web-badges"></span>
+                            </div>
+                            <p class="web-path mono" id="web-paths"></p>
+                        </div>
+                        <div class="web-actions">
+                            <button type="button" class="btn btn-sm" id="web-test" disabled>校验配置</button>
+                            <button type="button" class="btn btn-sm" id="web-reload" disabled>重载</button>
+                            <button type="button" class="btn btn-sm" id="web-edit" disabled>改配置</button>
+                        </div>
+                    </header>
+
+                    <div class="web-report" id="web-report" hidden>
+                        <header class="web-report-head">
+                            <span id="web-report-title">校验结果</span>
+                            <span class="web-report-meta mono" id="web-report-meta"></span>
+                            <button type="button" class="btn btn-sm btn-quiet" id="web-report-close">收起</button>
+                        </header>
+                        <pre class="web-report-out mono" id="web-report-out"></pre>
+                    </div>
+
+                    <p class="web-note" id="web-warn" hidden></p>
+
+                    <div class="table-wrap table-wrap-plain web-sites">
+                        <table class="atable wtable" id="wtable">
+                            <thead>
+                                <tr>
+                                    <th class="wt-names">域名</th>
+                                    <th class="wt-listen">监听</th>
+                                    <th class="wt-root">根目录</th>
+                                    <th class="wt-upstream">上游</th>
+                                    <th class="wt-tls">TLS</th>
+                                    <th class="wt-file">来源</th>
+                                </tr>
+                            </thead>
+                            <tbody id="wtable-body"></tbody>
+                        </table>
+                        <div class="table-empty" id="web-sites-empty" hidden>
+                            <h3 id="web-sites-empty-title">没有解析到站点</h3>
+                            <p id="web-sites-empty-note">配置里没有 server 块或站点块，或解析过程给出了告警。</p>
+                        </div>
+                    </div>
+
+                    <div class="web-editor" id="web-editor" hidden>
+                        <div class="web-editor-bar">
+                            <input type="text" class="control control-grow mono" id="web-editor-path" spellcheck="false" placeholder="配置文件路径">
+                            <button type="button" class="btn btn-sm" id="web-editor-load">读取</button>
+                            <button type="button" class="btn btn-sm btn-primary" id="web-editor-save">保存</button>
+                            <button type="button" class="btn btn-sm btn-quiet" id="web-editor-close">收起</button>
+                        </div>
+                        <p class="note" id="web-editor-hint">保存前会先备份，写入后自动校验；校验不通过就写回原内容。</p>
+                        <textarea class="web-editor-text mono" id="web-editor-text" spellcheck="false" placeholder="点「读取」载入文件内容"></textarea>
+                    </div>
                 </div>
             </div>
         </section>

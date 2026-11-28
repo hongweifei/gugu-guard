@@ -40,6 +40,9 @@ pub struct DaemonConfig {
     pub cgroup_root: Option<std::path::PathBuf>,
     #[serde(default)]
     pub web: WebConfig,
+    /// 纳管的 nginx / OpenResty / Caddy 实例：配置校验、重载与站点查看。
+    #[serde(default)]
+    pub webstack: crate::webstack::WebStackConfig,
     /// 自更新：来源、频率与自动安装策略。
     #[serde(default)]
     pub update: UpdateConfig,

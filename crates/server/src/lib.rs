@@ -63,6 +63,9 @@ pub async fn run_server(
     // 文件写权限比终端温和，但同样等于把文件系统交给访问者，门槛一致。
     api::fs::check_exposure(addr.ip(), state.api_key.as_deref(), state.fs.writable())
         .map_err(anyhow::Error::msg)?;
+    // Web 服务器配置写权限能触发热载，门槛与文件写权限一致。
+    api::webstack::check_exposure(addr.ip(), state.api_key.as_deref(), state.webstack.write())
+        .map_err(anyhow::Error::msg)?;
 
     let poller_target = std::sync::Arc::clone(&state.nodes);
 

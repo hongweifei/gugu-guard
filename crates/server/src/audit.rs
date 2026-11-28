@@ -219,12 +219,16 @@ fn classify_segments(method: &Method, segments: &[&str]) -> Option<Action> {
         ("POST", ["fs", "transfer"]) => Some(("fs.transfer", "跨节点搬运")),
         ("POST", ["fs", "copy"]) => Some(("fs.copy", "复制文件")),
         ("DELETE", ["fs"]) => Some(("fs.delete", "删除文件")),
+        ("POST", ["webstack", _, "test"]) => Some(("web.test", "校验 Web 配置")),
+        ("POST", ["webstack", _, "reload"]) => Some(("web.reload", "重载 Web 服务")),
+        ("PUT", ["webstack", _, "config"]) => Some(("web.save", "保存 Web 配置")),
         // 以后新增的写接口至少会留下痕迹，不会静默漏记。
         _ => Some(("http.write", "写操作")),
     }?;
 
     let target = match rest {
         ["processes" | "groups", _, ..] => rest.get(1).map(ToString::to_string),
+        ["webstack", name, ..] => Some((*name).to_string()),
         _ => None,
     };
     Some(Action {

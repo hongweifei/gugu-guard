@@ -5,6 +5,7 @@
 
 mod fs;
 mod output;
+mod web;
 
 use anyhow::{Context, Result};
 use gugu_core::config::{AppConfig, DEFAULT_BIND_ADDR, DEFAULT_PORT, LOCALHOST};
@@ -394,6 +395,10 @@ pub(crate) async fn run_client(
 
         Commands::Fs { action } => {
             fs::dispatch(&api, action).await?;
+        }
+
+        Commands::Web { action } => {
+            web::dispatch(&api, action).await?;
         }
 
         Commands::Reload => {

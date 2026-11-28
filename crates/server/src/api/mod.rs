@@ -11,6 +11,7 @@ mod misc;
 mod processes;
 mod types;
 mod update;
+pub mod webstack;
 
 use axum::{
     routing::{get, post},
@@ -88,6 +89,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/audit", get(audit::list_audit))
         .merge(fs::routes())
         .merge(update::routes())
+        .merge(webstack::routes())
 }
 
 // ── 共享辅助 ──────────────────────────────────────────────

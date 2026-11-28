@@ -323,6 +323,30 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .iter()
         .map(|root| gugu_core::config::resolve_relative_path(root, &config_dir))
         .collect();
+    // Web 服务器实例的路径与 fs_roots 同一套基准：相对路径相对配置文件所在目录。
+    // 写在配置里的相对路径（如 `../nginx/nginx.exe`）不该随启动时的工作目录漂移。
+    let mut webstack = config.daemon.webstack.clone();
+    for instance in &mut webstack.instances {
+        instance.binary = instance
+            .binary
+            .as_ref()
+            .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+        instance.config = instance
+            .config
+            .as_ref()
+            .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+    }
+    if !webstack.instances.is_empty() {
+        tracing::info!(
+            "Web 服务器纳管: {} 个实例（{}）",
+            webstack.instances.len(),
+            if webstack.write {
+                "可重载与改配置"
+            } else {
+                "只读（daemon.webstack.write 未开启）"
+            }
+        );
+    }
     // 自更新服务与守护进程共用停止通道：安装完成后由它请求优雅停止，替身进程接管替换。
     let updates = std::sync::Arc::new(gugu_core::update::UpdateService::new(
         config.daemon.update.clone(),
@@ -342,6 +366,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .with_audit_dir(Some(log_base))
         .with_terminal(config.daemon.web.terminal, Some(config_dir))
         .with_fs(fs_roots, config.daemon.web.fs_write)
+        .with_webstack(&webstack)
         .with_nodes(&config.nodes, config.local_node_name())
         .map_err(anyhow::Error::msg)?
         .with_shutdown(Some(api_shutdown_tx))

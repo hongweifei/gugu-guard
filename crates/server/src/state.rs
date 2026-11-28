@@ -6,6 +6,7 @@ use gugu_core::config::NodeConfig;
 use gugu_core::fs::Scope;
 use gugu_core::manager::SharedManager;
 use gugu_core::update::UpdateService;
+use gugu_core::webstack::{WebStack, WebStackConfig};
 use tokio::sync::mpsc;
 
 use crate::metrics::Metrics;
@@ -35,6 +36,8 @@ pub struct AppState {
     pub shutdown_tx: Option<mpsc::Sender<()>>,
     /// 自更新服务；不接时更新接口返回未启用。
     pub updates: Option<Arc<UpdateService>>,
+    /// 纳管的 nginx / OpenResty / Caddy 实例。
+    pub webstack: Arc<WebStack>,
 }
 
 impl AppState {
@@ -53,6 +56,7 @@ impl AppState {
             uploads: Arc::new(Uploads::default()),
             shutdown_tx: None,
             updates: None,
+            webstack: Arc::new(WebStack::new(&WebStackConfig::default())),
         }
     }
 
@@ -134,6 +138,13 @@ impl AppState {
     #[must_use]
     pub fn with_updates(mut self, updates: Option<Arc<UpdateService>>) -> Self {
         self.updates = updates;
+        self
+    }
+
+    /// 按配置构建 Web 服务器实例表；实例问题只记录，不阻止启动。
+    #[must_use]
+    pub fn with_webstack(mut self, settings: &WebStackConfig) -> Self {
+        self.webstack = Arc::new(WebStack::new(settings));
         self
     }
 }

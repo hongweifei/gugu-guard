@@ -109,6 +109,48 @@ pub(crate) fn run(config_path: &Path) -> Result<()> {
         }
     }
 
+    let webstack = &config.daemon.webstack;
+    if webstack.instances.is_empty() {
+        println!(
+            "  Web 服务器: 未登记实例（只读能力按常见安装位置自动发现）；写权限{}",
+            if webstack.write { "开启" } else { "关闭" }
+        );
+    } else {
+        let stack = gugu_core::webstack::WebStack::new(webstack);
+        println!(
+            "  Web 服务器: {} 个实例；写权限{}",
+            stack.entries().len(),
+            if webstack.write {
+                "开启（可重载与改配置）"
+            } else {
+                "关闭（只读，可校验）"
+            }
+        );
+        for instance in stack.entries() {
+            match stack.sites(&instance.name) {
+                Ok(parsed) => println!(
+                    "  ✓ {}  {} {}{}，{} 个站点",
+                    instance.name,
+                    instance.engine.as_str(),
+                    instance.binary.display(),
+                    if instance.problem.is_some() {
+                        "（有配置项问题）"
+                    } else {
+                        ""
+                    },
+                    parsed.sites.len()
+                ),
+                Err(e) => {
+                    println!("  ✗ {}  {}", instance.name, e);
+                    problems += 1;
+                }
+            }
+        }
+        for problem in stack.problems() {
+            println!("  ! {problem}");
+        }
+    }
+
     match config.daemon.update.validate() {
         Ok(()) => {
             let update = &config.daemon.update;

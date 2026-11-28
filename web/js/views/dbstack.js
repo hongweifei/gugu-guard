@@ -4,7 +4,9 @@
 
 import { $, busy, clear, el, show } from '../ui/dom.js';
 import { api } from '../core/api.js';
+import { fmtDateTime } from '../core/format.js';
 import { toast } from '../ui/toast.js';
+import { confirmAction } from '../ui/dialog.js';
 
 /// 实例列表、是否可写与配置项自身的问题都来自一次列表请求。
 let instances = [];
@@ -12,6 +14,8 @@ let writable = false;
 let loaded = false;
 let selected = null;
 let detail = null;
+/// 最近一次读取的备份清单；`null` 表示还没读过。
+let backups = null;
 
 /// SQLite 没有服务端进程：状态文案与徽章都按库文件表达。
 const FILE_ENGINE = 'sqlite';
@@ -19,6 +23,8 @@ const FILE_ENGINE = 'sqlite';
 export function initDbstack() {
     $('db-refresh').addEventListener('click', () => reload(true));
     $('db-check').addEventListener('click', () => runCheck());
+    $('db-backup').addEventListener('click', () => toggleBackups());
+    $('db-backup-run').addEventListener('click', () => runBackup());
     $('db-query').addEventListener('click', () => toggleConsole());
     $('db-preview').addEventListener('click', () => toggleConfig());
     $('db-report-close').addEventListener('click', () => show($('db-report'), false));
@@ -32,6 +38,7 @@ export function initDbstack() {
             runQuery();
         }
     });
+    $('db-backups-close').addEventListener('click', () => show($('db-backups'), false));
 }
 
 export function dbstackActivate() {
@@ -43,9 +50,11 @@ export function dbstackReset() {
     instances = [];
     selected = null;
     detail = null;
+    backups = null;
     show($('db-config'), false);
     show($('db-report'), false);
     show($('db-console'), false);
+    show($('db-backups'), false);
     renderList();
     renderDetail();
 }
@@ -160,8 +169,10 @@ async function pick(name) {
     if (name === selected) return;
     selected = name;
     detail = null;
+    backups = null;
     show($('db-config'), false);
     show($('db-report'), false);
+    show($('db-backups'), false);
     clearConsoleResult();
     renderList();
     renderDetail();
@@ -187,9 +198,11 @@ function renderDetail() {
     const has = Boolean(detail);
     show($('db-check'), has);
     show($('db-query'), has);
+    show($('db-backup'), has);
     show($('db-config'), false);
     $('db-check').disabled = !has;
     $('db-query').disabled = !has;
+    $('db-backup').disabled = !has;
     // SQLite 的库文件是二进制，配置预览对它没有意义。
     const previewable = has && detail.engine !== FILE_ENGINE;
     $('db-preview').disabled = !previewable;
@@ -205,6 +218,7 @@ function renderDetail() {
         $('db-paths').textContent = '';
         show($('db-warn'), false);
         show($('db-console'), false);
+        show($('db-backups'), false);
         show($('db-settings-empty'), true);
         return;
     }
@@ -480,4 +494,154 @@ function clearConsoleResult() {
     show($('db-console-text'), false);
     show($('db-console-hint'), false);
     $('db-console-meta').textContent = '';
+}
+
+// ── 备份与恢复 ────────────────────────────────────────────
+
+async function runBackup() {
+    if (!selected) return;
+    const button = $('db-backup-run');
+    busy(button, true);
+    try {
+        const outcome = await api('POST', `/dbstack/${encodeURIComponent(selected)}/backups`);
+        const file = outcome?.file;
+        toast(file ? `已备份 ${file.name}` : '备份完成', 'success');
+        if (outcome?.pruned?.length) {
+            toast(`按保留份数清理了 ${outcome.pruned.length} 份旧备份`);
+        }
+        await loadBackups();
+    } catch (error) {
+        if (error.message === 'Unauthorized') return;
+        toast(error.message, 'error');
+    } finally {
+        busy(button, false);
+    }
+}
+
+/// 头部按钮：展开或收起备份面板；展开时读一次清单。
+function toggleBackups() {
+    const panel = $('db-backups');
+    if (!panel.hidden) {
+        show(panel, false);
+        return;
+    }
+    if (!selected) return;
+    show(panel, true);
+    loadBackups();
+}
+
+/// 读一次备份清单；期间切走了实例就不再覆盖当前视图。
+async function loadBackups() {
+    if (!selected) return;
+    const name = selected;
+    try {
+        const listing = await api('GET', `/dbstack/${encodeURIComponent(name)}/backups`);
+        if (name !== selected) return;
+        backups = listing;
+        renderBackups();
+    } catch (error) {
+        if (error.message === 'Unauthorized') return;
+        backups = null;
+        $('db-backups-meta').textContent = '';
+        $('db-backups-hint').textContent = `读不到备份清单：${error.message}`;
+        show($('db-backup-table'), false);
+        show($('db-backup-empty'), false);
+    }
+}
+
+function renderBackups() {
+    const panel = $('db-backups');
+    if (!backups) return;
+    const files = backups.backups || [];
+    $('db-backups-meta').textContent = `${files.length} 份 · 保留 ${backups.keep} 份`;
+    $('db-backups-hint').textContent = `目录：${backups.dir}`;
+    const body = $('db-backup-body');
+    clear(body);
+    show($('db-backup-table'), files.length > 0);
+    show($('db-backup-empty'), files.length === 0);
+    if (!files.length) return;
+
+    for (const file of files) {
+        const restoreHint = restoreHintOf();
+        const restore = el('button', {
+            type: 'button',
+            class: 'btn btn-sm',
+            text: '恢复',
+            disabled: Boolean(restoreHint),
+            title: restoreHint,
+            onclick: () => restoreBackup(file),
+        });
+        const remove = el('button', {
+            type: 'button',
+            class: 'btn btn-sm btn-quiet btn-danger-text',
+            text: '删除',
+            disabled: !writable,
+            title: writable ? '' : '删除需要 daemon.dbstack.write',
+            onclick: () => deleteBackup(file),
+        });
+        body.append(el('tr', {}, [
+            el('td', { class: 'mono db-backup-name', text: file.name }),
+            el('td', { class: 'db-backup-size mono', text: bytesOf(file.bytes) }),
+            el('td', { class: 'db-backup-at mono', text: fmtDateTime(file.at) }),
+            el('td', { class: 'db-backup-act' }, [restore, remove]),
+        ]));
+    }
+    show(panel, true);
+}
+
+/// 恢复按钮不可用的原因；空串表示可恢复。
+function restoreHintOf() {
+    if (!writable) return '恢复需要 daemon.dbstack.write';
+    if (detail?.engine === 'redis') return 'Redis 只在启动时读取 RDB：停库把备份覆盖成 dump.rdb，再启动服务';
+    return '';
+}
+
+async function restoreBackup(file) {
+    const ok = await confirmAction({
+        title: '用备份覆盖当前库',
+        text: `${file.name}\n当前数据会被这份备份替换，恢复前的库文件保留为 .pre-restore-*。`,
+        okText: '覆盖',
+        danger: true,
+    });
+    if (!ok) return;
+    try {
+        const body = await api('POST', `/dbstack/${encodeURIComponent(selected)}/restore`, {
+            file: file.name,
+        });
+        toast(body?.message || '恢复完成', 'success');
+        loadDetail(selected);
+        await loadBackups();
+    } catch (error) {
+        if (error.message === 'Unauthorized') return;
+        toast(error.message, 'error');
+    }
+}
+
+async function deleteBackup(file) {
+    const ok = await confirmAction({
+        title: '删除备份',
+        text: file.name,
+        okText: '删除',
+        danger: true,
+    });
+    if (!ok) return;
+    try {
+        await api(
+            'DELETE',
+            `/dbstack/${encodeURIComponent(selected)}/backups/${encodeURIComponent(file.name)}`,
+        );
+        toast(`已删除 ${file.name}`, 'success');
+        await loadBackups();
+    } catch (error) {
+        if (error.message === 'Unauthorized') return;
+        toast(error.message, 'error');
+    }
+}
+
+/// 备份大小：按 1024 进制给一位小数，与 CLI 的口径一致。
+function bytesOf(bytes) {
+    const value = Number(bytes) || 0;
+    if (value < 1024) return `${value} B`;
+    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }

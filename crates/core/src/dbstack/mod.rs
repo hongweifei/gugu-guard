@@ -13,6 +13,7 @@
 //! - [`probe`]：候选路径、版本、PID 与监听端口
 //! - [`redact`]：配置预览的口令遮盖
 
+mod backup;
 mod mysql;
 mod parse;
 mod postgres;
@@ -323,6 +324,7 @@ pub struct InstanceDetail {
     pub findings: Vec<Finding>,
 }
 
+pub use backup::{BackupFile, BackupOutcome};
 pub use query::{QueryRequest, QueryResult};
 
 /// 一次校验的结果。
@@ -349,6 +351,8 @@ pub struct ConfigFile {
 /// 纳管的全部实例。放在 `AppState` 里只读共享；版本缓存用互斥量保护。
 pub struct DbStack {
     write: bool,
+    backup_dir: PathBuf,
+    keep: usize,
     instances: Vec<Instance>,
     problems: Vec<String>,
     versions: Mutex<HashMap<String, (Instant, Option<String>)>>,
@@ -391,6 +395,11 @@ impl DbStack {
         }
         Self {
             write: settings.write,
+            backup_dir: settings
+                .backup_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("backups").join("db")),
+            keep: settings.keep.clamp(1, 100),
             instances,
             problems,
             versions: Mutex::new(HashMap::new()),
@@ -401,6 +410,18 @@ impl DbStack {
     #[must_use]
     pub fn write(&self) -> bool {
         self.write
+    }
+
+    /// 备份落盘目录。
+    #[must_use]
+    pub fn backup_dir(&self) -> &Path {
+        &self.backup_dir
+    }
+
+    /// 每个实例保留的备份份数。
+    #[must_use]
+    pub fn keep(&self) -> usize {
+        self.keep
     }
 
     #[must_use]
@@ -540,6 +561,53 @@ impl DbStack {
         query::run(instance, request, self.write)
     }
 
+    /// 导出一份备份；超出保留份数时顺带删掉最旧的。
+    ///
+    /// 备份只读数据、只写文件，因此不受 `daemon.dbstack.write` 限制：只读模式下
+    /// 仍然可以为实例留一份快照。
+    ///
+    /// # Errors
+    /// 实例不存在、导出工具缺失、导出失败或备份目录不可写时返回原因。
+    pub fn backup(&self, name: &str) -> crate::Result<backup::BackupOutcome> {
+        let instance = self.find(name)?;
+        backup::create(instance, &self.backup_dir, self.keep)
+    }
+
+    /// 列出实例已有的备份。
+    ///
+    /// # Errors
+    /// 实例不存在或备份目录读不了时返回原因。
+    pub fn backups(&self, name: &str) -> crate::Result<Vec<backup::BackupFile>> {
+        let instance = self.find(name)?;
+        backup::list(instance, &self.backup_dir)
+    }
+
+    /// 用备份覆盖实例当前数据。写操作，受 `daemon.dbstack.write` 限制。
+    ///
+    /// # Errors
+    /// 写开关关闭时返回 [`crate::GuguError::DbReadOnly`]；备份不属于该实例、
+    /// 恢复失败或引擎不支持在线恢复时返回原因。
+    pub fn restore(&self, name: &str, file: &str) -> crate::Result<String> {
+        if !self.write {
+            return Err(crate::GuguError::DbReadOnly);
+        }
+        let instance = self.find(name)?;
+        backup::restore(instance, &self.backup_dir, file)
+    }
+
+    /// 删除一份备份。写操作，受 `daemon.dbstack.write` 限制。
+    ///
+    /// # Errors
+    /// 写开关关闭时返回 [`crate::GuguError::DbReadOnly`]；文件名不属于该实例
+    /// 或删除失败时返回原因。
+    pub fn remove_backup(&self, name: &str, file: &str) -> crate::Result<()> {
+        if !self.write {
+            return Err(crate::GuguError::DbReadOnly);
+        }
+        let instance = self.find(name)?;
+        backup::remove(instance, &self.backup_dir, file)
+    }
+
     /// 版本探测带缓存：同一个二进制 60 秒内只起一次进程。
     fn version_of(&self, instance: &Instance) -> Option<String> {
         let key = instance
@@ -655,6 +723,56 @@ fn config_ports(settings: &[Setting]) -> Vec<u16> {
         }
     }
     ports
+}
+
+/// 定位一个客户端程序：实例 `binary` 的同目录优先，其次 PATH。
+///
+/// MySQL、PostgreSQL 的安装目录里服务端与客户端并列，因此同级目录能找到
+/// `mysqldump` / `pg_dump`；找不到再退回 PATH。
+pub(super) fn client_of(instance: &Instance, program: &str) -> crate::Result<PathBuf> {
+    if let Some(binary) = &instance.binary {
+        // 直接登记成客户端本身：文件名与客户端同名，或带 `-` 前缀的同族工具。
+        let stem = binary
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if stem == program || stem.starts_with(&format!("{program}-")) {
+            return Ok(binary.clone());
+        }
+        // 服务端与客户端并列安装：在 binary 同目录里找客户端。
+        if let Some(dir) = binary.parent() {
+            for candidate in [dir.join(program), dir.join(format!("{program}.exe"))] {
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
+    }
+    crate::exec::find_in_path(program).ok_or_else(|| {
+        crate::GuguError::DbUnavailable(format!(
+            "本机没有 {program}：装好 {program}，或把它的路径写进实例「{}」的 binary",
+            instance.name
+        ))
+    })
+}
+
+/// 口令来自实例指定的环境变量；没有登记 `password_env` 时按无口令连接处理。
+pub(super) fn password_of(instance: &Instance) -> crate::Result<Option<String>> {
+    let Some(name) = instance.password_env.as_deref() else {
+        return Ok(None);
+    };
+    let value = std::env::var(name).map_err(|_| {
+        crate::GuguError::DbUnavailable(format!(
+            "实例「{}」的 password_env 指向环境变量 {name}，但该变量没有值",
+            instance.name
+        ))
+    })?;
+    if value.is_empty() {
+        return Err(crate::GuguError::DbUnavailable(format!(
+            "环境变量 {name} 是空的"
+        )));
+    }
+    Ok(Some(value))
 }
 
 /// 配置里的相对路径按配置文件所在目录解析；绝对路径原样返回。

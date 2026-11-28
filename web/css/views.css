@@ -1092,3 +1092,47 @@
     white-space: pre-wrap;
 }
 
+/* 备份面板：与查询控制台同一栏形态，底部是文件表。 */
+
+.db-backups {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+}
+
+.db-backup-table {
+    max-height: 260px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+}
+
+.db-backup-name {
+    width: 46%;
+    overflow-wrap: anywhere;
+}
+
+.db-backup-size {
+    width: 12%;
+    color: var(--fg-2);
+    white-space: nowrap;
+}
+
+.db-backup-at {
+    width: 22%;
+    color: var(--fg-3);
+    white-space: nowrap;
+}
+
+.db-backup-act {
+    width: 20%;
+    white-space: nowrap;
+}
+
+.db-backup-act .btn + .btn {
+    margin-left: 6px;
+}
+

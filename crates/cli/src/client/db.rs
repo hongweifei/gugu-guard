@@ -4,7 +4,9 @@
 //! CLI 不自己读数据库配置。
 
 use anyhow::Result;
-use gugu_core::dbstack::{CheckReport, ConfigFile, InstanceDetail, InstanceView, QueryResult};
+use gugu_core::dbstack::{
+    BackupFile, BackupOutcome, CheckReport, ConfigFile, InstanceDetail, InstanceView, QueryResult,
+};
 use gugu_core::net::encode_path_segment;
 use serde::Deserialize;
 
@@ -17,6 +19,20 @@ struct DbList {
     write: bool,
     instances: Vec<InstanceView>,
     problems: Vec<String>,
+}
+
+/// 备份清单，形状与 `GET /api/v1/dbstack/{name}/backups` 对齐。
+#[derive(Debug, Deserialize, serde::Serialize)]
+pub(crate) struct BackupListing {
+    pub(crate) dir: String,
+    pub(crate) keep: usize,
+    pub(crate) backups: Vec<BackupFile>,
+}
+
+/// 写操作只回一句话。
+#[derive(Debug, Deserialize)]
+struct Message {
+    message: String,
 }
 
 pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &DbAction) -> Result<()> {
@@ -92,6 +108,42 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &DbAction) -> Result<(
                 // 客户端原话已经给出，退出码让脚本能判断这条语句没成功。
                 anyhow::bail!("语句执行失败");
             }
+        }
+
+        DbAction::Backup { name, json } => {
+            let outcome: BackupOutcome =
+                super::post_json(api, &format!("{}/backups", item_path(name))).await?;
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&outcome)?);
+                return Ok(());
+            }
+            super::output::print_db_backup(&outcome);
+        }
+
+        DbAction::Backups { name, json } => {
+            let listing: BackupListing =
+                get_json(api, &format!("{}/backups", item_path(name))).await?;
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&listing)?);
+                return Ok(());
+            }
+            super::output::print_db_backups(&listing);
+        }
+
+        DbAction::Restore { name, file } => {
+            let body = serde_json::json!({ "file": file });
+            let message: Message =
+                super::post_json_body(api, &format!("{}/restore", item_path(name)), &body).await?;
+            println!("{}", message.message);
+        }
+
+        DbAction::RmBackup { name, file } => {
+            let message: Message = super::delete_json(
+                api,
+                &format!("{}/backups/{}", item_path(name), encode_path_segment(file)),
+            )
+            .await?;
+            println!("{}", message.message);
         }
     }
     Ok(())

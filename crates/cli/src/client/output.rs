@@ -809,3 +809,50 @@ pub(crate) fn print_db_query(result: &gugu_core::dbstack::QueryResult) {
         println!("结果已按上限截断；用 --limit 调整，最多 1000 行");
     }
 }
+
+/// 新备份落地的回执。
+pub(crate) fn print_db_backup(outcome: &gugu_core::dbstack::BackupOutcome) {
+    let file = &outcome.file;
+    println!(
+        "已备份 {}（{}，耗时 {} ms）",
+        file.name,
+        gugu_core::units::format_bytes(file.bytes),
+        outcome.elapsed_ms
+    );
+    println!("位置：{}", file.path);
+    if !outcome.pruned.is_empty() {
+        println!("按保留份数清理：{}", outcome.pruned.join("、"));
+    }
+}
+
+/// 备份清单：目录、保留份数与文件表。
+pub(crate) fn print_db_backups(listing: &crate::client::db::BackupListing) {
+    println!(
+        "备份目录：{}（每实例保留 {} 份）",
+        listing.dir, listing.keep
+    );
+    if listing.backups.is_empty() {
+        println!("还没有备份");
+        return;
+    }
+    let mut table = new_table(vec!["文件", "大小", "时间"]);
+    for file in &listing.backups {
+        table.add_row(vec![
+            Cell::new(&file.name),
+            Cell::new(gugu_core::units::format_bytes(file.bytes)),
+            Cell::new(local_stamp(&file.at)),
+        ]);
+    }
+    println!("{table}");
+}
+
+/// 接口给出的时间是 RFC 3339（UTC），命令行按本机时区显示到分钟。
+fn local_stamp(at: &str) -> String {
+    match chrono::DateTime::parse_from_rfc3339(at) {
+        Ok(time) => time
+            .with_timezone(&chrono::Local)
+            .format("%m-%d %H:%M")
+            .to_string(),
+        Err(_) => at.to_string(),
+    }
+}

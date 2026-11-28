@@ -497,6 +497,36 @@ enum DbAction {
         #[arg(long)]
         json: bool,
     },
+
+    #[command(about = "导出一份备份；只读模式下也能备份")]
+    Backup {
+        name: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "列出实例已有的备份")]
+    Backups {
+        name: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "用备份覆盖当前库；需 daemon.dbstack.write")]
+    Restore {
+        name: String,
+        /// 备份文件名，取自 `gugu db backups`
+        file: String,
+    },
+
+    #[command(about = "删除一份备份；需 daemon.dbstack.write")]
+    RmBackup {
+        name: String,
+        /// 备份文件名，取自 `gugu db backups`
+        file: String,
+    },
 }
 
 #[derive(Subcommand)]

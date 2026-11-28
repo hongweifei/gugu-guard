@@ -368,10 +368,11 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
             .as_ref()
             .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
     }
-    dbstack.backup_dir = dbstack
-        .backup_dir
-        .as_ref()
-        .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+    // 备份目录缺省落在配置目录下的 backups/db，运维不用猜工作目录在哪。
+    dbstack.backup_dir = Some(match dbstack.backup_dir.as_ref() {
+        Some(path) => gugu_core::config::resolve_relative_path(path, &config_dir),
+        None => config_dir.join("backups").join("db"),
+    });
     if !dbstack.instances.is_empty() {
         tracing::info!(
             "数据库纳管: {} 个实例（{}）",

@@ -224,6 +224,9 @@ fn classify_segments(method: &Method, segments: &[&str]) -> Option<Action> {
         ("PUT", ["webstack", _, "config"]) => Some(("web.save", "保存 Web 配置")),
         ("POST", ["dbstack", _, "check"]) => Some(("db.check", "数据库巡检")),
         ("POST", ["dbstack", _, "query"]) => Some(("db.query", "执行数据库语句")),
+        ("POST", ["dbstack", _, "backups"]) => Some(("db.backup", "备份数据库")),
+        ("POST", ["dbstack", _, "restore"]) => Some(("db.restore", "恢复数据库备份")),
+        ("DELETE", ["dbstack", _, "backups", _]) => Some(("db.backup.delete", "删除数据库备份")),
         // 以后新增的写接口至少会留下痕迹，不会静默漏记。
         _ => Some(("http.write", "写操作")),
     }?;
@@ -471,7 +474,25 @@ mod tests {
         assert_eq!(query.code, "db.query");
         assert_eq!(query.target.as_deref(), Some("hub-redis"));
 
+        let backup = classify(&Method::POST, &uri("/api/v1/dbstack/hub-mysql/backups"))
+            .expect("备份应被审计");
+        assert_eq!(backup.code, "db.backup");
+        assert_eq!(backup.target.as_deref(), Some("hub-mysql"));
+
+        let restore = classify(&Method::POST, &uri("/api/v1/dbstack/hub-mysql/restore"))
+            .expect("恢复应被审计");
+        assert_eq!(restore.code, "db.restore");
+
+        let delete = classify(
+            &Method::DELETE,
+            &uri("/api/v1/dbstack/hub-mysql/backups/hub-mysql-20260101-000000.sql"),
+        )
+        .expect("删除备份应被审计");
+        assert_eq!(delete.code, "db.backup.delete");
+        assert_eq!(delete.target.as_deref(), Some("hub-mysql"));
+
         assert!(classify(&Method::GET, &uri("/api/v1/dbstack/hub-mysql")).is_none());
+        assert!(classify(&Method::GET, &uri("/api/v1/dbstack/hub-mysql/backups")).is_none());
     }
 
     fn uri(value: &str) -> Uri {

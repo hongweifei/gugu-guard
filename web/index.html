@@ -384,6 +384,7 @@
                         </div>
                         <div class="web-actions">
                             <button type="button" class="btn btn-sm" id="db-check" disabled>巡检</button>
+                            <button type="button" class="btn btn-sm" id="db-backup" disabled>备份</button>
                             <button type="button" class="btn btn-sm" id="db-query" disabled>查询</button>
                             <button type="button" class="btn btn-sm" id="db-preview" disabled>看配置</button>
                         </div>
@@ -422,6 +423,30 @@
                             </table>
                         </div>
                         <pre class="db-console-text mono" id="db-console-text" hidden></pre>
+                    </div>
+
+                    <div class="db-backups" id="db-backups" hidden>
+                        <div class="db-console-bar">
+                            <span class="db-config-title">备份</span>
+                            <span class="web-report-meta mono" id="db-backups-meta"></span>
+                            <button type="button" class="btn btn-sm btn-primary" id="db-backup-run">立即备份</button>
+                            <button type="button" class="btn btn-sm btn-quiet" id="db-backups-close">收起</button>
+                        </div>
+                        <p class="note" id="db-backups-hint"></p>
+                        <div class="table-wrap table-wrap-plain db-backup-table" id="db-backup-table" hidden>
+                            <table class="atable dbtable">
+                                <thead>
+                                    <tr>
+                                        <th>文件</th>
+                                        <th class="db-backup-size">大小</th>
+                                        <th class="db-backup-at">时间</th>
+                                        <th class="db-backup-act">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="db-backup-body"></tbody>
+                            </table>
+                        </div>
+                        <p class="note" id="db-backup-empty" hidden>还没有备份。</p>
                     </div>
 
                     <div class="table-wrap table-wrap-plain db-settings">

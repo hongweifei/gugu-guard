@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::exec;
 
-use super::{Engine, Instance};
+use super::{client_of, password_of, Engine, Instance};
 
 /// 单次查询的时限：控制台是临时查看，不承担长报表。
 const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -275,7 +275,7 @@ type Command = (PathBuf, Vec<String>, Vec<(String, String)>);
 
 /// 组装客户端命令。
 fn command_of(instance: &Instance, statement: &str) -> crate::Result<Command> {
-    let program = client_program(instance)?;
+    let program = client_of(instance, instance.engine.client_program())?;
     let mut args = Vec::new();
     let mut envs = Vec::new();
     let password = password_of(instance)?;
@@ -359,47 +359,6 @@ fn command_of(instance: &Instance, statement: &str) -> crate::Result<Command> {
         }
     }
     Ok((program, args, envs))
-}
-
-/// 客户端可执行文件：实例登记的 binary 优先，其次在 PATH 里找。
-fn client_program(instance: &Instance) -> crate::Result<PathBuf> {
-    if let Some(binary) = &instance.binary {
-        let name = binary
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        let client = instance.engine.client_program();
-        if name == client || name.starts_with(&format!("{client}-")) {
-            return Ok(binary.clone());
-        }
-    }
-    exec::find_in_path(instance.engine.client_program()).ok_or_else(|| {
-        crate::GuguError::DbUnavailable(format!(
-            "本机没有 {} 客户端：装好 {}，或把它的路径写进实例「{}」的 binary",
-            instance.engine.client_program(),
-            instance.engine.client_program(),
-            instance.name
-        ))
-    })
-}
-
-/// 口令来自实例指定的环境变量；变量未设置时按无口令连接处理。
-fn password_of(instance: &Instance) -> crate::Result<Option<String>> {
-    let Some(name) = instance.password_env.as_deref() else {
-        return Ok(None);
-    };
-    let value = std::env::var(name).map_err(|_| {
-        crate::GuguError::DbUnavailable(format!(
-            "实例「{}」的 password_env 指向环境变量 {name}，但该变量没有值",
-            instance.name
-        ))
-    })?;
-    if value.is_empty() {
-        return Err(crate::GuguError::DbUnavailable(format!(
-            "环境变量 {name} 是空的"
-        )));
-    }
-    Ok(Some(value))
 }
 
 /// 解析客户端输出的表格：首行是列名，其余是数据行。

@@ -209,6 +209,21 @@ async fn post_json<T: serde::de::DeserializeOwned>(api: &ApiHelper<'_>, path: &s
     serde_json::from_str(&text).with_context(|| format!("解析 {path} 的响应失败"))
 }
 
+/// DELETE 一个动作，并把响应解成 `T`。
+async fn delete_json<T: serde::de::DeserializeOwned>(api: &ApiHelper<'_>, path: &str) -> Result<T> {
+    let resp = api
+        .delete(path)
+        .send()
+        .await
+        .context("无法连接到守护进程")?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(api_error(status, &text));
+    }
+    serde_json::from_str(&text).with_context(|| format!("解析 {path} 的响应失败"))
+}
+
 /// 服务端错误响应统一取 `error` 字段；没有 JSON 就退回原文。
 fn api_error(status: reqwest::StatusCode, text: &str) -> anyhow::Error {
     let message = serde_json::from_str::<serde_json::Value>(text)

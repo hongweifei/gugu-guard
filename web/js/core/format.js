@@ -115,4 +115,3 @@ export function parseList(value, separator = /[,;\s]+/) {
     const parts = String(value).split(separator).map((item) => item.trim()).filter(Boolean);
     return [...new Set(parts)];
 }
-

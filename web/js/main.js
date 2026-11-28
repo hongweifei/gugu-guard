@@ -5,8 +5,7 @@ import { $, busy, show } from './ui/dom.js';
 import { api, onUnauthorized } from './core/api.js';
 import { connectLive, disconnectLive } from './core/live.js';
 import {
-    setApiKey, setGroupFilter, setNode, setProcesses, setStatusFilter, setVersion,
-    state, subscribe,
+    setApiKey, setGroupFilter, setNode, setProcesses, setStatusFilter, setVersion, state,
 } from './core/state.js';
 import { confirmAction, initConfirm } from './ui/dialog.js';
 import { closeDrawer, initDrawer, openDrawer } from './ui/drawer.js';
@@ -18,7 +17,7 @@ import { initStats } from './views/stats.js';
 import { initGroups } from './views/groups.js';
 import { initProcesses } from './views/processes.js';
 import { initOverview, overviewActivate } from './panels/overview.js';
-import { initLogs, logsActivate } from './panels/logs.js';
+import { initLogs, logsActivate, logsReset } from './panels/logs.js';
 import { metricsActivate } from './panels/metrics.js';
 import { auditActivate, initAudit } from './panels/audit.js';
 import { initTerminal, terminalActivate, terminalDeactivate } from './panels/terminal.js';
@@ -43,7 +42,6 @@ const VIEW_HOOKS = {
 };
 
 let view = 'processes';
-let booted = false;
 
 function boot() {
     initConfirm();
@@ -89,10 +87,6 @@ function boot() {
         if (name) openDrawer(name, tab || 'overview');
     });
 
-    subscribe((reason) => {
-        if (reason === 'reset' && booted) closeDrawer();
-    });
-
     navigate('processes');
     start();
 }
@@ -100,7 +94,6 @@ function boot() {
 async function start() {
     await Promise.all([loadSelf(), loadNodes()]);
     await loadProcesses();
-    booted = true;
     connectLive();
     refreshUpdateBadge();
 }
@@ -146,6 +139,7 @@ async function switchNode(id) {
     if (!setNode(id)) return;
     disconnectLive();
     closeDrawer();
+    logsReset();
     filesReset();
     webstackReset();
     dbstackReset();

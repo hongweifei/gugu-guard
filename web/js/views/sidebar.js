@@ -61,10 +61,6 @@ export function setActiveView(view) {
     $('view-sub').textContent = meta.sub;
 }
 
-export function currentView() {
-    return activeView;
-}
-
 function renderSidebar() {
     const current = state.nodes.find((node) => node.id === state.node);
     const local = state.nodes.find((node) => node.local);

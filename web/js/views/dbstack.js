@@ -4,7 +4,7 @@
 
 import { $, busy, clear, el, show } from '../ui/dom.js';
 import { api } from '../core/api.js';
-import { fmtDateTime } from '../core/format.js';
+import { fmtBytes, fmtDateTime } from '../core/format.js';
 import { toast } from '../ui/toast.js';
 import { confirmAction } from '../ui/dialog.js';
 
@@ -737,7 +737,7 @@ function renderBackups() {
         });
         body.append(el('tr', {}, [
             el('td', { class: 'mono db-backup-name', text: file.name }),
-            el('td', { class: 'db-backup-size mono', text: bytesOf(file.bytes) }),
+            el('td', { class: 'db-backup-size mono', text: fmtBytes(file.bytes) }),
             el('td', { class: 'db-backup-at mono', text: fmtDateTime(file.at) }),
             el('td', { class: 'db-backup-act' }, [restore, remove]),
         ]));
@@ -792,12 +792,4 @@ async function deleteBackup(file) {
         if (error.message === 'Unauthorized') return;
         toast(error.message, 'error');
     }
-}
-
-/// 备份大小：按 1024 进制给一位小数，与 CLI 的口径一致。
-function bytesOf(bytes) {
-    const value = Number(bytes) || 0;
-    if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }

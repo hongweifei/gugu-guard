@@ -7,16 +7,10 @@ import { setLive, setProcesses, setTraffic, state } from './state.js';
 let socket = null;
 let retryTimer = null;
 let logConsumer = () => {};
-let statusConsumer = () => {};
 
 /// 日志增量订阅方（日志面板）。
 export function onLogEntries(fn) {
     logConsumer = fn;
-}
-
-/// 状态快照的额外订阅方（例如抽屉里的概览要跟着刷新）。
-export function onStatusSnapshot(fn) {
-    statusConsumer = fn;
 }
 
 export function connectLive() {
@@ -47,7 +41,6 @@ export function connectLive() {
         if (msg.type === 'status') {
             setProcesses(msg.processes || []);
             setTraffic(msg.system || null);
-            statusConsumer();
         } else if (msg.type === 'logs' && msg.entries?.length) {
             logConsumer(msg.entries);
         }

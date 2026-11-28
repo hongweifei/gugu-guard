@@ -13,8 +13,8 @@ export function initStats() {
     });
 
     subscribe((reason) => {
-        if (reason === 'processes' || reason === 'filters' || reason === 'reset') renderStats();
-        if (reason === 'traffic' || reason === 'processes' || reason === 'reset') renderTraffic();
+        if (reason === 'processes' || reason === 'filters') renderStats();
+        if (reason === 'traffic' || reason === 'processes') renderTraffic();
     });
 
     renderStats();

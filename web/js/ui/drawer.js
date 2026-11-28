@@ -30,7 +30,7 @@ export function initDrawer(config) {
 
     subscribe((reason) => {
         if (!open) return;
-        if (reason === 'processes' || reason === 'selection' || reason === 'reset') renderHead();
+        if (reason === 'processes' || reason === 'selection') renderHead();
     });
 }
 
@@ -61,11 +61,7 @@ function renderHead() {
     syncDrawerHead(process);
 }
 
-export function activeTab() {
-    return tab;
-}
-
-export function setTab(name) {
+function setTab(name) {
     if (!TABS.includes(name)) return;
     tab = name;
     document.querySelectorAll('.tabs .tab').forEach((button) => {
@@ -107,7 +103,7 @@ export function closeDrawer() {
 }
 
 /// 头部按钮的可用状态跟随当前进程状态。
-export function syncDrawerHead(process) {
+function syncDrawerHead(process) {
     const running = process ? statusMeta(process).key === 'running' : false;
     $('dr-start').disabled = !process || running;
     $('dr-stop').disabled = !process || !running;

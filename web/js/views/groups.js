@@ -8,7 +8,7 @@ import { toast } from '../ui/toast.js';
 
 export function initGroups() {
     subscribe((reason) => {
-        if (reason === 'processes' || reason === 'filters' || reason === 'reset') renderGroups();
+        if (reason === 'processes' || reason === 'filters') renderGroups();
     });
     renderGroups();
 }

@@ -37,7 +37,7 @@ export function initProcesses(config) {
     }, true);
 
     subscribe((reason) => {
-        if (['processes', 'filters', 'selection', 'reset'].includes(reason)) render();
+        if (['processes', 'filters', 'selection'].includes(reason)) render();
     });
     render();
 }

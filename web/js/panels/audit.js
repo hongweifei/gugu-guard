@@ -6,7 +6,6 @@ import { auditActor, esc, fmtDateTime } from '../core/format.js';
 import { toast } from '../ui/toast.js';
 
 let seq = 0;
-let loaded = false;
 
 export function initAudit() {
     $('audit-action').addEventListener('change', reload);
@@ -16,13 +15,8 @@ export function initAudit() {
     $('btn-audit-refresh').addEventListener('click', reload);
 }
 
-/// 切换到审计视图时调用：首次进入自动加载，之后每次进入都刷新。
+/// 切换到审计视图时调用：每次进入都按当前筛选重新拉取。
 export function auditActivate() {
-    if (!loaded) {
-        loaded = true;
-        reload();
-        return;
-    }
     reload();
 }
 

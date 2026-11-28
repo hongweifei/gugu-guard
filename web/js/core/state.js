@@ -40,11 +40,9 @@ export function subscribe(fn) {
     return () => listeners.delete(fn);
 }
 
-export function emit(reason) {
+function emit(reason) {
     for (const fn of listeners) fn(reason);
-}
-
-export function setNode(id) {
+}export function setNode(id) {
     const next = safeNodeId(id);
     if (next === state.node) return false;
     state.node = next;
@@ -106,17 +104,6 @@ export function selectProcess(name) {
 
 export function currentProcess() {
     return state.processes.find((p) => p.name === state.selected) || null;
-}
-
-/// 切换节点时清空视图状态，避免上一个节点的列表与筛选留在屏幕上。
-export function resetView() {
-    state.processes = [];
-    state.traffic = null;
-    state.query = '';
-    state.statusFilter = 'all';
-    state.groupFilter = null;
-    state.selected = null;
-    emit('reset');
 }
 
 /// 过滤后的进程列表：搜索词、状态、分组三个条件取交集。

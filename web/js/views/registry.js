@@ -34,9 +34,6 @@ export const VIEWS = {
     },
 };
 
-/// 视图 key，按侧栏展示顺序。
-export const VIEW_KEYS = Object.keys(VIEWS);
-
 /// 未知 key 一律按进程视图处理，避免标题栏空着。
 export function viewMeta(key) {
     return VIEWS[key] || VIEWS.processes;

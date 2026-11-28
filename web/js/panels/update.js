@@ -48,7 +48,7 @@ export function initUpdate(options = {}) {
     });
 
     subscribe((reason) => {
-        if (reason === 'node' || reason === 'reset') {
+        if (reason === 'node') {
             stopPolling();
             snapshot = null;
             setBadge(false);

@@ -73,7 +73,8 @@ export function collectHealth() {
     return health;
 }
 
-export function healthEnabled() {
+/// 健康检查类型为 tcp 或 http 时才生成检查段落，`none` 表示不检查。
+function healthEnabled() {
     const type = $('pf-hc-type').value;
     return type === 'tcp' || type === 'http';
 }

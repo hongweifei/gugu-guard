@@ -3,10 +3,6 @@
 import { number, setText, text } from './fields.js';
 import { parseList } from '../core/format.js';
 
-export function initAlerts() {
-    // 纯声明式字段，无需联动。
-}
-
 export function resetAlerts() {
     setText('pf-alert-patterns', '');
     setText('pf-alert-burst', '0');

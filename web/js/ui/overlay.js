@@ -31,10 +31,6 @@ export function isOpen(id) {
     return stack.some((item) => item.id === id);
 }
 
-export function topOverlay() {
-    return stack.length ? stack[stack.length - 1].id : null;
-}
-
 document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     const top = stack[stack.length - 1];

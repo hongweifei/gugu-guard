@@ -3,9 +3,9 @@
 
 import { $ } from '../ui/dom.js';
 import { API_BASE, api, apiPath } from '../core/api.js';
-import { esc, levelRank, normStream } from '../core/format.js';
+import { esc, fmtBytes, fmtClock, fmtDateTime, levelRank, normStream } from '../core/format.js';
 import { onLogEntries, subscribeProcess } from '../core/live.js';
-import { state, subscribe } from '../core/state.js';
+import { state } from '../core/state.js';
 import { toast } from '../ui/toast.js';
 
 const LINE_HEIGHT = 22;
@@ -34,16 +34,17 @@ export function initLogs() {
         scrollToBottom();
     });
 
-    subscribe((reason) => {
-        if (reason === 'reset' && active) {
-            entries = [];
-            render();
-        }
-    });
-
     $('log-body').addEventListener('scroll', () => {
         requestAnimationFrame(render);
     });
+}
+
+/// 切换节点时清空缓存，避免上一个节点的日志被当成本节点的。
+export function logsReset() {
+    target = null;
+    entries = [];
+    setStatus('');
+    render();
 }
 
 /// 抽屉切到日志页时调用；`name` 为空表示关闭。
@@ -105,9 +106,7 @@ async function searchHistory() {
         mode = 'file';
         entries = data.hits.map((entry) => mapEntry(entry, true));
         const files = (data.files || []).join('、') || '无';
-        const scanned = data.scanned_bytes >= 1048576
-            ? `${(data.scanned_bytes / 1048576).toFixed(1)} MB`
-            : `${Math.ceil((data.scanned_bytes || 0) / 1024)} KB`;
+        const scanned = fmtBytes(data.scanned_bytes);
         const truncated = data.truncated ? '，已截断（保留最近一段）' : '';
         setStatus(
             `历史文件：命中 <strong>${data.hits.length}</strong> / ${data.matched ?? data.hits.length} 条，`
@@ -225,8 +224,8 @@ function render() {
 
 function lineHtml(entry) {
     const time = mode === 'file'
-        ? (entry.timestamp ? formatFileTime(entry.timestamp) : '—')
-        : formatLiveTime(entry.timestamp);
+        ? (entry.timestamp ? fmtDateTime(entry.timestamp) : '—')
+        : fmtClock(entry.timestamp);
     const highlight = query && entry.line.toLowerCase().includes(query) ? ' highlight' : '';
     const streamTag = entry.stream === 'stdout' ? 'out' : 'err';
     const levelTag = entry.level
@@ -251,22 +250,6 @@ function fieldsHtml(fields) {
     return `${html}</span>`;
 }
 
-function formatLiveTime(value) {
-    if (!value) return '—';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '—';
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
-function formatFileTime(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '—';
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
-
 function scrollToBottom() {
     if (!$('log-follow').checked) return;
     const body = $('log-body');
@@ -287,4 +270,3 @@ function setStatus(html, history = false) {
     node.classList.toggle('history', history);
     node.innerHTML = html;
 }
-

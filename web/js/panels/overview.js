@@ -12,7 +12,7 @@ export function initOverview(config) {
     hooks = { ...hooks, ...config };
     subscribe((reason) => {
         if (!open) return;
-        if (reason === 'processes' || reason === 'selection' || reason === 'reset') render();
+        if (reason === 'processes' || reason === 'selection') render();
     });
 }
 

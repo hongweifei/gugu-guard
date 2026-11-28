@@ -7,7 +7,7 @@ export const API_BASE = '/api/v1';
 
 /// 把节点标识编成 URL 路径段：保留字母数字与 `-` `_`，其余字节逐个转义。
 /// 点段由 `safeNodeId` 在进路径之前挡掉（`%2E%2E` 仍会被 URL 解析折叠）。
-export function nodeSegment(id) {
+function nodeSegment(id) {
     return Array.from(new TextEncoder().encode(id)).map((b) => {
         const ch = String.fromCharCode(b);
         return /[A-Za-z0-9_-]/.test(ch) ? ch : `%${b.toString(16).toUpperCase().padStart(2, '0')}`;
@@ -61,25 +61,8 @@ export function api(method, path, body) {
     return request(method, apiPath(path), body);
 }
 
-/// 原始响应：上传与下载这类非 JSON 传输用，调用方自己读 body 并处理状态码。
-/// 认证与节点前缀的拼接口径与 `api` 一致。
-export async function apiRaw(method, path, { body, headers } = {}) {
-    const opts = { method };
-    const merged = { ...(headers || {}) };
-    if (state.apiKey) merged.Authorization = `Bearer ${state.apiKey}`;
-    if (Object.keys(merged).length) opts.headers = merged;
-    if (body !== undefined) opts.body = body;
-
-    const resp = await fetch(`${API_BASE}${apiPath(path)}`, opts);
-    if (resp.status === 401) {
-        unauthorizedHandler();
-        throw new Error('Unauthorized');
-    }
-    return resp;
-}
-
-/// 把非 JSON 响应的正文读成一句错误消息，供 `apiRaw` 的调用方直接抛出。
-export async function rawError(resp) {
+/// 把非 JSON 响应的正文读成一句错误消息，供下载与流式接口的调用方直接抛出。
+function rawError(resp) {
     const text = await resp.text().catch(() => '');
     try {
         const data = JSON.parse(text);

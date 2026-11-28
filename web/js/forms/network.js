@@ -2,10 +2,6 @@
 
 import { checked, number, setChecked, setText, text } from './fields.js';
 
-export function initNetwork() {
-    // 端口输入不做即时校验：保存时由接口给出权威错误，前端只负责解析。
-}
-
 export function resetNetwork() {
     setText('pf-ports', '');
     setText('pf-ready-timeout', '60');
@@ -27,7 +23,7 @@ export function collectNetwork() {
 }
 
 /// `8080, 9000` / `8080 9000` / 换行分隔都接受；无法解析的片段直接跳过。
-export function parsePorts(value) {
+function parsePorts(value) {
     if (!value) return [];
     return value
         .split(/[\s,;]+/)

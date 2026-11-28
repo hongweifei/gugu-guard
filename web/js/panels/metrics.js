@@ -12,8 +12,6 @@ const REFRESH_MS = 30000;
 let target = null;
 let timer = null;
 
-export function initMetrics() {}
-
 export function metricsActivate(name, tabActive) {
     if (!tabActive) {
         target = null;

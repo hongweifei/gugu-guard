@@ -27,7 +27,7 @@ A cross-platform process guardian and manager built with Rust. Manage your servi
 - **Alerts** — notify on unrecoverable exit / unhealthy verdict / successful auto-restart / memory-limit restart via DingTalk, WeCom, Feishu custom bots or your own webhook
 - **Direct Execution** — Commands launch without a shell by default, so args with spaces or special characters aren't split or injected; set `shell = true` for shell features
 - **File Management** — Browser over whitelisted directories: listing, text preview (UTF-8 / GBK auto-decoded), raw downloads and zip archives of whole directories, uploads (drag and drop, whole folders, chunked resume for large files, live progress and cancel), archive extraction (zip / tar / tar.gz into a sibling folder, overwrite confirmed), cut and paste (a move on the same node, a hub-driven transfer across nodes), creating directories and empty files, rename/move, copy, delete. Writes are off by default; once enabled they sit behind both the whitelist and the API key, and every write is audited
-- **Web Server Management (nginx / OpenResty / Caddy)** — Manage the local web server instances: engine and version, running state, PID, listening ports, and the site list (domains, listen directives, document roots, upstreams, TLS, source file and line); validate with `nginx -t` / `caddy validate` and reload with `nginx -s reload` / `caddy reload`. The panel also edits configs: back up, write, then validate automatically, rolling back on failure. The write switch `daemon.webstack.write` is off by default; read-only mode still lists instances and sites and runs validation
+- **Database Management (MySQL / MariaDB / PostgreSQL / Redis / SQLite)** — Manage local database instances: engine and version, running state, PID, listening ports and live connection count (counted from the OS socket table, without logging in); parse engine-specific settings and report static findings (listen surface, authentication, memory ceiling, persistence, page size and free pages); read and write configs (backup before, byte-for-byte read-back after), with start/stop and reload handed to managed processes; whole-database backup and restore (`mysqldump` / `pg_dump` / `redis-cli --rdb` / `VACUUM INTO`) plus a query console where read-only statements always work. The write switch `daemon.dbstack.write` is off by default; read-only mode still inspects, queries and backs up
 - **File Browser** — Server-side file browsing for quick directory and executable selection
 - **API Key Auth** — Optional API key protection with WebUI login dialog
 - **CORS Config** — Configurable allowed cross-origin origins
@@ -224,6 +224,22 @@ gugu web reload <name>            # Make the running instance reload its config 
 gugu web config <name> [--path P] # Print a config file; the main config by default
 gugu web save <name> [--path P] [--file F]
                                   # Write a config: back up, validate, roll back on failure; stdin by default
+gugu db list [--json]             # Managed databases: engine, version, state, port, connections
+gugu db status <name> [--json]    # Instance detail: key settings and findings
+gugu db check <name> [--json]     # Read-only inspection; logs in nowhere, touches no file
+gugu db config <name> [--path P]  # Print a config file; password values masked
+gugu db save <name> [--path P] [--file F]
+                                  # Write a config: back up, land, read back and compare; stdin by default
+gugu db start <name>              # Start/stop go to the managed process named by `process`
+gugu db stop <name>
+gugu db restart <name>
+gugu db reload <name>             # Config is read at startup, so reload restarts the process
+gugu db query <name> "<statement>" [--limit 200] [--json]
+                                  # Run one statement: reads always allowed, writes need daemon.dbstack.write
+gugu db backup <name> [--json]    # Dump the whole database; older backups beyond `keep` are pruned
+gugu db backups <name> [--json]   # Backup list with directory and keep count
+gugu db restore <name> <FILE>     # Overwrite the database with a backup (needs the write switch)
+gugu db rm-backup <name> <FILE>   # Delete one backup (needs the write switch)
 gugu add <name> -x "node app.js"  # Add a process
 gugu remove <name>                # Remove a process
 gugu reload                       # Reload config file
@@ -325,6 +341,20 @@ cgroup v2 hard limits on Linux and Job Object limits on Windows (see
 | POST | `/api/v1/webstack/{name}/reload` | Reload config (requires `daemon.webstack.write`) |
 | GET | `/api/v1/webstack/{name}/config?path=...` | Read a config file (main config by default, confined to the config directory) |
 | PUT | `/api/v1/webstack/{name}/config` | Write a config `{content, path?}`: back up, validate, roll back on failure (422) |
+| GET | `/api/v1/dbstack` | Managed database instances, whether writes are enabled, and config problems |
+| GET | `/api/v1/dbstack/{name}` | Instance detail: engine, version, state, ports, connections, settings and findings |
+| POST | `/api/v1/dbstack/{name}/check` | Re-inspect config and data files, returning findings and elapsed time |
+| GET | `/api/v1/dbstack/{name}/config?path=...` | Read a config file (main config by default; password values masked) |
+| PUT | `/api/v1/dbstack/{name}/config` | Write a config `{content, path?}`: back up, land, read back and compare (requires `daemon.dbstack.write`) |
+| POST | `/api/v1/dbstack/{name}/query` | Run one statement `{statement, limit?}`: reads always allowed, writes need the write switch |
+| POST | `/api/v1/dbstack/{name}/start` | Start the managed process registered on the instance |
+| POST | `/api/v1/dbstack/{name}/stop` | Stop the managed process registered on the instance |
+| POST | `/api/v1/dbstack/{name}/restart` | Restart the managed process registered on the instance |
+| POST | `/api/v1/dbstack/{name}/reload` | Reload config (read at startup, so this restarts the process) |
+| GET | `/api/v1/dbstack/{name}/backups` | Backup list with directory and keep count |
+| POST | `/api/v1/dbstack/{name}/backups` | Dump a backup; older ones beyond `keep` are pruned |
+| DELETE | `/api/v1/dbstack/{name}/backups/{file}` | Delete one backup (requires the write switch) |
+| POST | `/api/v1/dbstack/{name}/restore` | Overwrite the database with a backup `{file}` (requires the write switch; Redis answers 400 with manual steps) |
 | POST | `/api/v1/reload` | Reload config |
 | POST | `/api/v1/shutdown` | Graceful daemon shutdown (stops all children first) |
 | WS | `/api/v1/ws` | Real-time status |
@@ -340,7 +370,8 @@ gugu-guard/
 │   ├── core/       # Core lib: config (unknown-key warnings), process management (lifecycle/deps/resource caps/health
 │   │               # checks), logging (capture/parsing/rotation/search), metrics & exit journal, socket probes,
 │   │               # file management (scoped read/write, archive, chunked upload, extract, cross-node relay),
-│   │               # web server management, self-update, audit
+│   │               # web server management, database management (inspection/query/backup/restore/config write),
+│   │               # self-update, audit
 │   ├── server/     # Web server: REST API by resource, WebSocket, auth, audit middleware, built-in terminal,
 │   │               # node proxy, file transfer, update service, static assets
 │   └── cli/        # Command line tool: client split by command domain, local commands handled in place
@@ -348,7 +379,7 @@ gugu-guard/
 │   ├── index.html
 │   ├── css/        # tokens(design tokens) / layout(shell) / components(shared controls) / panels(panels) / views(view-specific)
 │   └── js/         # core(state/API/live channel/formatting) · ui(primitives/overlay stack/dialog/drawer/toast)
-│                   # views(registry/sidebar/topbar/stats/groups/process table/files/web servers) · panels(overview/logs/metrics/audit/terminal)
+│                   # views(registry/sidebar/topbar/stats/groups/process table/files/web servers/databases) · panels(overview/logs/metrics/audit/terminal)
 │                   # forms(fields/dynamic rows/health/network/alerts/file browser/form body) · main(wiring & boot)
 ├── config.example.toml
 └── Cargo.toml      # Workspace root config
@@ -360,8 +391,8 @@ gugu-guard/
   wires modules; the CLI talks HTTP and local files.
 - **Single error outlet**: `crates/server/src/api/error.rs` maps `GuguError` to HTTP status codes; handlers and
   submodules call `failure` / `finish` instead of picking a status code themselves.
-- **Startup gate**: the terminal, file-write and web-server-write switches share one check and one message in
-  `crates/server/src/exposure.rs`; the CLI validates the same three switches before starting.
+- **Startup gate**: the terminal, file-write, web-server-write and database-write switches share one check and one
+  message in `crates/server/src/exposure.rs`; the CLI validates the same four switches before starting.
 - **Frontend layering**: `core → ui / views / panels / forms → main`. View containers and sidebar copy live only in
   `web/js/views/registry.js`, view lifecycles are attached in `VIEW_HOOKS` of `main.js`, and view-specific styles live
   in `web/css/views.css`.
@@ -689,6 +720,111 @@ flowchart TD
     E -->|Passes| F["Keep the new content, prune backups beyond 10, return 200"]
     E -->|Fails| G["Write the original bytes back and drop this backup"]
     G --> H["Return 422 with the tool output"]
+```
+
+### Databases (MySQL / MariaDB / PostgreSQL / Redis / SQLite)
+
+```toml
+[daemon.dbstack]
+# Write switch (default off). Read-only mode still inspects, queries, reads configs and backs up;
+# enabling writes to edit configs, run write statements or restore makes a non-loopback bind require daemon.api_key.
+write = false
+backup_dir = "backups/db"   # Where backups land; relative paths resolve against the config file's directory
+keep = 7                    # Backups kept per instance; older ones are pruned
+
+[[daemon.dbstack.instances]]
+name = "main"                       # Instance id used by gugu db and the panel
+kind = "mysql"                      # mysql / mariadb / postgres / redis / sqlite; inferred from binary or config name
+binary = "C:/mysql/bin/mysqld.exe"  # Server binary; relative paths resolve against the config file's directory
+config = "C:/mysql/my.ini"          # Main config, same base
+datadir = "C:/mysql/data"           # Data directory: PID lookup and disk usage use it
+port = 3306
+host = "127.0.0.1"
+socket = "/tmp/redis.sock"           # Optional: Redis over a unix socket; the client then connects with -s
+user = "root"
+password_env = "GUGU_MYSQL_PASSWORD" # Name of the environment variable holding the password; never stored or echoed
+database = "app"                    # Default database for queries and logical dumps
+process = "mysql"                   # Managed process to hand start/stop/reload to
+```
+
+The module reads configuration, inspects it statically, runs statements, and backs databases up; process lifecycle
+stays with the existing process management.
+
+- **No new dependencies** — queries, backups and version probes all call the local clients (`mysql`, `psql`,
+  `redis-cli`, `sqlite3`, `mysqldump`, `pg_dump`) instead of pulling in a driver. Resolution order: the instance
+  `binary` when its file name matches or is a prefix, then `<client>` and `<client>.exe` in the binary's directory,
+  then `PATH`. A missing client returns 503 and names the program
+- **Discovery** — with no instances declared, candidates are probed in install order: `/etc/mysql`, `/etc/my.cnf`,
+  `/etc/postgresql/<version>/main`, `/usr/local/pgsql` and `/etc/redis` on Linux, Homebrew paths on macOS, and
+  `C:/Program Files/MySQL/MySQL Server <version>`, `C:/Program Files/MariaDB <version>`,
+  `C:/Program Files/PostgreSQL/<version>`, `C:/Program Files/Redis`, `C:/MySQL` and `C:/redis` on Windows; engines
+  found on `PATH` with an existing config are merged in. A candidate counts only when both the program and the config
+  exist, so a wrong guess produces no entry. SQLite is a file rather than a service and must be declared under
+  `daemon.dbstack.instances`. Discovered instances are read-only usable; inspection and queries depend on no switch
+- **Settings and findings** — three config grammars (ini, `key = value`, whitespace-separated) are parsed into ports,
+  listen addresses, data directories, connection ceilings, memory bounds and persistence settings, returned together
+  with findings. Codes are stable and machine-checkable, for example `skip-grant-tables`, `public-bind` and
+  `datadir-missing` for MySQL, `bad-port` and `weak-password-encryption` for PostgreSQL, `open-without-auth` and
+  `daemonize-enabled` for Redis, `freelist-large`, `wal-present` and `integrity-ok` for SQLite
+- **Connections without logging in** — established connections on the instance's listening ports are counted from the
+  OS socket table, the same source as the process view. No credentials are needed and the database records no login
+- **Start, stop and reload** — the instance's `process` names a managed process, and all four actions forward to
+  `/api/v1/processes/{name}/...`. Databases read listen address, port and data directory at startup, so `reload`
+  restarts the managed process. Without `process` the call returns 400 and names the missing field
+- **Password handling** — the config only holds `password_env`, and the password reaches the client through an
+  environment variable (`MYSQL_PWD` / `PGPASSWORD` / `REDISCLI_AUTH`), never through argv, the API or the logs.
+  Config previews and details mask password keys (`password`, `requirepass`, `masterauth`) as `******`
+- **Query console** — `POST /{name}/query` and `gugu db query`. The first word decides: `SELECT`, `SHOW`,
+  `DESCRIBE`, `EXPLAIN` and `WITH`, plus the Redis read subcommands (`INFO`, `DBSIZE`, `CONFIG GET`, `CLIENT LIST`,
+  `MEMORY USAGE`), always run; everything else counts as a write and is refused while `daemon.dbstack.write` is off.
+  Unknown keywords count as writes, so the switch cannot be bypassed; one statement per request (semicolons inside
+  quotes are ignored). Results carry a row limit (200 by default, 1000 at most), a truncation marker, elapsed time and
+  the client's own output, and commands never go through a shell
+- **Backup** — `mysqldump --single-transaction --quick --routines --events` for MySQL, `pg_dump --clean --if-exists`
+  for PostgreSQL, `redis-cli --rdb` for Redis, `sqlite3 "VACUUM INTO '<target>'"` for SQLite. Files are named
+  `<instance>-<YYYYMMDD-HHMMSS>.<extension>` with a numeric suffix on same-second collisions. Backups ignore the write
+  switch: read-only mode can still take a snapshot
+- **Restore** — MySQL and PostgreSQL replay the dump through their clients; SQLite checks the 16-byte header, copies
+  the live database to `<dbfile>.pre-restore-<timestamp>` and then renames the backup into place, so every restore can
+  be undone. Redis does not support online restore: the RDB is only read at startup, so the call returns 400 with
+  manual steps (stop the server, overwrite `dump.rdb`, start it again)
+- **Retention** — after each backup the newest `keep` files (1–100) stay and older ones are deleted; the listing
+  reports the directory and the count
+- **Editing** — the same path constraints as web servers: a lexical pass rejects `..`, a real-path pass rejects
+  symlinks leading outside, the target must exist, and a single file is capped at 2 MiB. Databases have no generic
+  validation command like `nginx -t`, so no syntax check is claimed: the previous content is saved as
+  `<file>.gugu-bak-<timestamp>`, the new content is read back byte for byte and the instance is re-inspected; a
+  mismatch or a failed inspection rolls back to the original bytes. In the panel a file whose password was masked
+  cannot be edited and saved directly
+- **Audit** — `db.check`, `db.query`, `db.save`, `db.start`, `db.stop`, `db.restart`, `db.reload`, `db.backup`,
+  `db.restore` and `db.backup.delete`, with the instance name as the target
+- **Security gate** — `write = true` on a non-loopback bind without `daemon.api_key` makes the daemon refuse to
+  start: write access means running write statements, overwriting databases with backups and editing configs, gated by
+  the same table as the terminal, file writes and web server writes
+- **Problems are reported, not fatal** — a declared instance with a missing engine, a missing config or database file,
+  or a duplicate name lands in the list's `problems` and the instance's `problem`; the daemon still starts and other
+  instances keep working
+
+```mermaid
+flowchart TD
+    A["POST /api/v1/dbstack/{name}/query"] --> B["First word decides: anything outside the read set is a write"]
+    B -->|Write while write = false| R["403 DbReadOnly naming the switch"]
+    B -->|Allowed| C["Locate the client: same name as binary / same directory / PATH"]
+    C -->|Missing| U["503 DbUnavailable naming the program"]
+    C --> D["Run with fixed arguments; the password travels in the environment"]
+    D --> E["Parse header and rows: columns, count, truncation, elapsed"]
+    E --> F["Return rows and the client's own output; writes are audited as db.query"]
+```
+
+```mermaid
+flowchart LR
+    B["POST /{name}/backups"] --> C["Dump by engine: mysqldump / pg_dump / redis-cli --rdb / VACUUM INTO"]
+    C --> D["Land in backup_dir with the instance name and a timestamp"]
+    D --> E["Prune backups beyond keep"]
+    R["POST /{name}/restore"] --> G{"Can the engine restore online"}
+    G -->|Redis| H["400: stop, overwrite dump.rdb, start again"]
+    G -->|"MySQL / PostgreSQL / SQLite"| I["Replay; SQLite keeps a .pre-restore copy first"]
+    I --> J["Audit as db.restore"]
 ```
 
 ### Built-in WebUI Terminal

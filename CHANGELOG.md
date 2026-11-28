@@ -7,13 +7,13 @@
 ### 代码组织
 
 - **单一错误出口** —— server 新增 `api/error.rs`：`GuguError` 到 HTTP 状态码的唯一映射，handler 与 fs / webstack 子模块统一走 `failure` / `finish`，删掉四处并列的出口与二十余处内联状态码。`GuguError` 增加 `BadRequest`（参数不合法）与 `Internal`（服务端自身状态）两个变体；启动未知进程此前混用 400，现统一返回 404
-- **启动门槛合一** —— 终端、文件写、Web 服务器写三处重复的暴露校验合并到 `server/src/exposure.rs`，判断条件与提示语各一份，提示语点名对应开关；CLI 启动前按同一张表校验三个开关
+- **启动门槛合一** —— 终端、文件写、Web 服务器写、数据库写四处重复的暴露校验合并到 `server/src/exposure.rs`，判断条件与提示语各一份，提示语点名对应开关；CLI 启动前按同一张表校验四个开关
 - **模块重排** —— `api/misc.rs` 拆成 `stats.rs`（统计）与 `daemon.rs`（热重载、优雅停止）；`lib.rs` 的端口绑定与重试抽到 `bind.rs`；`api/fs/transfer.rs` 改名 `upload.rs`（整包上传）、`transport.rs` 改名 `relay.rs`（跨节点搬运），与各自的路由语义对齐
 - **CLI 分层** —— 响应体契约迁到 `client/types.rs`；`run_client` 的分支按域拆到 `client/commands.rs`（进程与运维）与 `client/update.rs`（检查、应用与等待重启），四个动作命令共用 `post_action`；重复的端口拼接函数合并为一个
 - **前端** —— 视图的 DOM 容器与侧栏文案合并到 `views/registry.js`，`main.js` 的视图生命周期改为注册表驱动，新增视图只改一处；`views/files.js` 按职责拆为 `files/{index,store,paths,browse,transfer,ops}.js`；新增 `css/views.css`，文件管理、Web 服务与终端三个视图的样式从 components / layout / panels 迁出
 - **工作区元数据** —— 三个 crate 的 `[package]` 继承 `license` 与 `rust-version`，`rust-version` 按代码实际使用的 API 定为 1.87；删除未使用的 `tokio-stream` 依赖
 - **测试文件按域拆分** —— `server/tests/api.rs` 拆为 `tests/api/` 下 support 与进程、日志、监控、管理、文件、分组六域，文件域再分浏览、归档、上传；`core/src/tests/config.rs` 拆为 `tests/config/` 下解析、校验、写回、路径、节点、未知键、端口七个文件。用例总数保持不变
-- **文档** —— README 与 README_EN 的项目结构段补齐文件管理、Web 服务器、更新、审计、资源硬限与 `views.css`；新增「开发约定」一节，写明依赖方向、错误出口、启动门槛、前端分层与测试组织
+- **文档** —— README 与 README_EN 的项目结构段补齐文件管理、Web 服务器、数据库管理、更新、审计、资源硬限与 `views.css`；新增「开发约定」一节，写明依赖方向、错误出口、启动门槛、前端分层与测试组织
 
 ### Web 服务器管理（nginx / OpenResty / Caddy）
 
@@ -27,6 +27,20 @@
 - **WebUI** —— 新增「Web 服务」视图：左侧实例卡片（状态、监听端口、站点数、配置问题），右侧站点表与校验/重载按钮，改配置在面板内完成；校验与重载结果连同命令、耗时与工具输出就地展示，只读模式禁用重载并提供说明
 - **审计** —— 新增 `web.test`（校验 Web 配置）、`web.reload`（重载 Web 服务）、`web.save`（保存 Web 配置），对象记实例名
 - **配置项** —— 新增 `[daemon.webstack]`（`write`）与 `[[daemon.webstack.instances]]`（`name` / `kind` / `binary` / `config` / `admin`），实例路径的相对写法以配置文件所在目录为基准
+
+### 数据库管理（MySQL / MariaDB / PostgreSQL / Redis / SQLite）
+
+- **实例与巡检** —— `[daemon.dbstack.instances]` 登记实例的引擎、二进制、主配置、数据目录、端口、连接参数与关联的受管进程；一个都没登记时按安装惯例与 PATH 自动发现（SQLite 需显式登记库文件），只读能力零配置可用。列表给出引擎、版本、运行状态、PID、监听端口与已建立连接数；连接数读系统套接字表，不连库、不使用凭据
+- **参数与检查** —— 按引擎解析配置文法（ini、`key = value`、空白分隔），抽出端口、监听地址、数据目录、最大连接数、内存上限与持久化设置；检查码稳定可判断：MySQL 的 `no-server-section` / `public-bind` / `datadir-missing` / `skip-grant-tables` / `plaintext-password` / `bad-size` / `bad-max-connections` / `max-connections-high` / `include-not-expanded`，PostgreSQL 的 `bad-port` / `public-bind` / `weak-password-encryption` / `data-directory-commented`，Redis 的 `auth-enabled` / `open-without-auth` / `public-bind` / `daemonize-enabled` / `dir-missing`，SQLite 的 `bad-page-size` / `freelist-large` / `wal-present` / `integrity-ok` 等
+- **查询控制台** —— `POST /api/v1/dbstack/{name}/query` 与 `gugu db query`：按首词判断只读，`SELECT` / `SHOW` / `DESCRIBE` / `EXPLAIN` / `WITH` 与 Redis 的读子命令（`CONFIG GET`、`CLIENT LIST`、`MEMORY USAGE` 等）始终执行，其余按写语句处理，写开关关闭时直接拒绝；未知关键字同样按写处理。一次一条语句（引号内分号不计），行数上限缺省 200、最多 1000，返回列名、行、截断标记与客户端原话。命令按引擎拼参数直接执行，不经 shell
+- **备份与恢复** —— `mysqldump --single-transaction --quick --routines --events`、`pg_dump --clean --if-exists`、`redis-cli --rdb`、`sqlite3 "VACUUM INTO ..."`；文件名 `<实例>-<YYYYMMDD-HHMMSS>.<扩展名>`，同秒冲突加序号，按 `keep` 保留最新若干份。恢复：MySQL / PostgreSQL 客户端回灌，SQLite 校验文件头后先留 `<库文件>.pre-restore-<时间戳>` 再原子改名覆盖；Redis 的 RDB 只在启动时读取，接口返回 400 并给出手工步骤
+- **启停、重载与改配置** —— 实例用 `process` 关联受管进程，启动、停止、重启、重载全部转给既有进程管理；数据库在启动时读取监听地址与数据目录，因此重载等价于重启，接口返回体写明这一点。改配置沿用 Web 服务的路径约束（词法规范化挡 `..`、真实路径挡目录外软链、目标必须存在、单文件上限 2 MiB），写入前留底 `<文件名>.gugu-bak-<时间戳>`（保留 10 份），写入后逐字节读回比对并重新巡检，不一致或有错误级结论就回滚。口令只写 `password_env`，经 `MYSQL_PWD` / `PGPASSWORD` / `REDISCLI_AUTH` 传给客户端，预览与详情遮盖为 `******`
+- **接口** —— `GET /api/v1/dbstack`、`GET /api/v1/dbstack/{name}`、`POST .../check`、`GET .../config?path=`、`PUT .../config`、`POST .../query`、`POST .../start|stop|restart|reload`、`GET|POST .../backups`、`DELETE .../backups/{file}`、`POST .../restore`；执行外部命令走阻塞线程池
+- **权限** —— 新增 `daemon.dbstack.write`（默认 `false`）控制改配置、写语句、恢复与删除备份；巡检、只读查询、读配置与备份不受限制。开启后监听非回环地址又没有 `daemon.api_key` 时守护进程拒绝启动，与终端、文件写、Web 服务写共用同一张门槛表
+- **CLI** —— `gugu db list` / `status` / `check` / `config` / `save` / `start` / `stop` / `restart` / `reload` / `query` / `backup` / `backups` / `restore` / `rm-backup`，列表、详情、巡检、查询与备份支持 `--json`；`save` 从 `--file` 或标准输入读内容；巡检有错误级问题时退出码非零
+- **WebUI** —— 新增「数据库」视图：左侧实例卡片（引擎、版本、状态、端口、连接数），右侧参数表、巡检结论、配置预览与编辑、查询控制台与备份面板；头部一行按钮做启停与重启，按实例是否登记受管进程决定可用状态，只读模式给出说明并把恢复、删除备份标为不可用
+- **审计** —— 新增 `db.check`、`db.query`、`db.save`、`db.start`、`db.stop`、`db.restart`、`db.reload`、`db.backup`、`db.restore`、`db.backup.delete`，对象记实例名；只读的巡检与查询因为会执行外部客户端，同样记一条
+- **配置项** —— 新增 `[daemon.dbstack]`（`write` / `backup_dir` / `keep`）与 `[[daemon.dbstack.instances]]`（`name` / `kind` / `binary` / `config` / `datadir` / `port` / `socket` / `host` / `user` / `password_env` / `database` / `process`），实例路径的相对写法以配置文件所在目录为基准，备份目录缺省为配置文件所在目录下的 `backups/db`
 
 ### 修复
 

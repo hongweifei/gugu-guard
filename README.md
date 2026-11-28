@@ -28,6 +28,7 @@
 - **直接执行** — 命令默认不经 shell 直接启动，带空格/特殊字符的参数不会被拆碎或注入；需要 shell 特性时设 `shell = true`
 - **文件管理** — 白名单目录内的浏览器：目录浏览、文本预览（UTF-8 / GBK 自动解码）、原始文件下载与目录打包下载（zip 流式）、上传（拖拽、整目录、大文件分片续传、实时进度与取消）、归档解压（zip / tar / tar.gz，解到旁边的同名目录，覆盖需确认）、剪切与粘贴（同节点即移动，跨节点由中心节点搬运）、新建目录与空文件、改名/移动、复制、删除；写操作默认关闭，开启后受白名单与 API Key 双重约束，所有写操作进审计
 - **Web 服务器管理（nginx / OpenResty / Caddy）** — 纳管本机的 Web 服务实例：引擎与版本、运行状态、PID、监听端口，以及站点清单（域名、监听、根目录、上游、TLS、来源文件与行号）；`nginx -t` / `caddy validate` 校验配置，`nginx -s reload` / `caddy reload` 让运行中的实例重新加载；面板里可以直接改配置，先备份再写入，写入后自动校验，不通过立刻回滚。写开关 `daemon.webstack.write` 默认关闭，只读时看实例、看站点、跑校验照常可用
+- **数据库管理（MySQL / MariaDB / PostgreSQL / Redis / SQLite）** — 纳管本机的数据库实例：引擎与版本、运行状态、PID、监听端口与连接数（读系统套接字表，不连库、不要凭据）；按引擎解析配置的关键参数并给出静态巡检结论（监听面、鉴权、内存上限、持久化、页大小与碎片等）；读配置、改配置（写入前留底，写入后读回比对），启停与重载转给受管进程；整库备份与恢复（`mysqldump` / `pg_dump` / `redis-cli --rdb` / `VACUUM INTO`）与查询控制台（只读语句始终可用）。写开关 `daemon.dbstack.write` 默认关闭，只读时巡检、查询与备份照常可用
 - **文件浏览器** — 服务端文件浏览，快速选择工作目录和可执行文件
 - **API Key 认证** — 可选的 API Key 保护，WebUI 登录界面
 - **CORS 配置** — 可限制允许的跨域来源
@@ -225,6 +226,22 @@ gugu web reload <name>            # 让运行中的实例重新加载配置（�
 gugu web config <name> [--path P] # 打印配置文件内容，缺省为主配置
 gugu web save <name> [--path P] [--file F]
                                   # 写入配置：备份 → 校验 → 失败回滚；缺省从标准输入读
+gugu db list [--json]             # 纳管的数据库实例：引擎、版本、状态、端口、连接数
+gugu db status <name> [--json]    # 实例详情：关键参数与巡检结论
+gugu db check <name> [--json]     # 只读巡检，不连库、不改动文件；有错误级问题时退出码非零
+gugu db config <name> [--path P]  # 打印配置文件，口令值已遮盖
+gugu db save <name> [--path P] [--file F]
+                                  # 写入配置：备份 → 落盘 → 读回比对；缺省从标准输入读
+gugu db start <name>              # 启停落到实例登记的受管进程，见 process 字段
+gugu db stop <name>
+gugu db restart <name>
+gugu db reload <name>             # 数据库在启动时读取配置，重载即重启进程
+gugu db query <name> "<语句>" [--limit 200] [--json]
+                                  # 执行一条语句：只读始终可用，写语句需 daemon.dbstack.write
+gugu db backup <name> [--json]    # 导出整库备份，超出保留份数时空最旧的
+gugu db backups <name> [--json]   # 备份清单、所在目录与保留份数
+gugu db restore <name> <文件>     # 用备份覆盖当前库（需写开关；Redis 只给手工步骤）
+gugu db rm-backup <name> <文件>   # 删除一份备份（需写开关）
 gugu add <name> -x "node app.js"  # 添加进程
 gugu remove <name>                # 移除进程
 gugu reload                       # 重新加载配置文件
@@ -324,6 +341,20 @@ gugu add frontend -x "bun run dev" \
 | POST | `/api/v1/webstack/{name}/reload` | 重载配置（需 `daemon.webstack.write`） |
 | GET | `/api/v1/webstack/{name}/config?path=...` | 读配置文件（缺省主配置，路径限制在配置目录内） |
 | PUT | `/api/v1/webstack/{name}/config` | 写配置文件 `{content, path?}`：备份 → 校验 → 失败回滚，校验不过返回 422 |
+| GET | `/api/v1/dbstack` | 纳管的数据库实例、是否可写与配置项问题 |
+| GET | `/api/v1/dbstack/{name}` | 实例详情：引擎、版本、状态、端口、连接数、关键参数与巡检结论 |
+| POST | `/api/v1/dbstack/{name}/check` | 重新巡检配置与库文件，返回结论与耗时 |
+| GET | `/api/v1/dbstack/{name}/config?path=...` | 读配置文件（缺省主配置，口径与 Web 服务一致；口令值遮盖） |
+| PUT | `/api/v1/dbstack/{name}/config` | 写配置 `{content, path?}`：备份 → 落盘 → 读回比对（需 `daemon.dbstack.write`） |
+| POST | `/api/v1/dbstack/{name}/query` | 执行一条语句 `{statement, limit?}`：只读始终可用，写语句需写开关 |
+| POST | `/api/v1/dbstack/{name}/start` | 启动实例登记的受管进程 |
+| POST | `/api/v1/dbstack/{name}/stop` | 停止实例登记的受管进程 |
+| POST | `/api/v1/dbstack/{name}/restart` | 重启实例登记的受管进程 |
+| POST | `/api/v1/dbstack/{name}/reload` | 重载配置（数据库在启动时读取配置，等价于重启进程） |
+| GET | `/api/v1/dbstack/{name}/backups` | 备份清单、所在目录与保留份数 |
+| POST | `/api/v1/dbstack/{name}/backups` | 导出一份整库备份，超出保留份数自动清理最旧的 |
+| DELETE | `/api/v1/dbstack/{name}/backups/{file}` | 删除一份备份（需写开关） |
+| POST | `/api/v1/dbstack/{name}/restore` | 用备份覆盖当前库 `{file}`（需写开关；Redis 返回 400 并给出手工步骤） |
 | POST | `/api/v1/reload` | 重新加载配置 |
 | POST | `/api/v1/shutdown` | 优雅停止守护进程（先停所有子进程） |
 | WS | `/api/v1/ws` | 实时状态推送 |
@@ -339,7 +370,8 @@ gugu-guard/
 ├── crates/
 │   ├── core/       # 核心库：配置（含未知键告警）、进程管理（生命周期/依赖/资源硬限/健康检查）、
 │   │               # 日志（采集/结构化/轮转/检索）、指标与退出历史、套接字探针、
-│   │               # 文件管理（作用域/读写/打包/分片/解压/跨节点搬运）、Web 服务器管理、更新、审计
+│   │               # 文件管理（作用域/读写/打包/分片/解压/跨节点搬运）、Web 服务器管理、
+│   │               # 数据库管理（巡检/查询/备份恢复/配置写入）、更新、审计
 │   ├── server/     # Web 服务：REST API（按资源分模块）、WebSocket、认证、审计中间件、
 │   │               # 内置终端、节点代理、文件传输、更新服务、静态资源
 │   └── cli/        # 命令行工具：客户端按命令域分模块，本地命令（daemon/install/check）就地处理
@@ -347,7 +379,7 @@ gugu-guard/
 │   ├── index.html
 │   ├── css/        # tokens(设计令牌) / layout(骨架) / components(通用控件) / panels(面板) / views(视图专属)
 │   └── js/         # core(状态/接口/实时通道/格式化) · ui(基件/浮层栈/对话框/抽屉/提示)
-│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/文件/Web 服务) · panels(概览/日志/指标/审计/终端)
+│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/文件/Web 服务/数据库) · panels(概览/日志/指标/审计/终端)
 │                   # forms(字段/动态行/健康检查/网络/告警/文件浏览/表单主体) · main(接线与启动)
 ├── config.example.toml
 └── Cargo.toml      # Workspace 根配置
@@ -357,7 +389,7 @@ gugu-guard/
 
 - **依赖方向**：`core ← server ← cli`。core 不依赖 HTTP 概念；server 只做协议适配与装配；cli 只调用 HTTP 接口与本地文件。
 - **错误出口**：`crates/server/src/api/error.rs` 是 `GuguError` 到 HTTP 状态码的唯一映射，handler 与各子模块统一走 `failure` / `finish`，不各自决定状态码。
-- **启动门槛**：终端、文件写、Web 服务器写三个开关共用 `crates/server/src/exposure.rs` 的判断与提示语，CLI 启动前按同一张表校验。
+- **启动门槛**：终端、文件写、Web 服务器写、数据库写四个开关共用 `crates/server/src/exposure.rs` 的判断与提示语，CLI 启动前按同一张表校验。
 - **前端分层**：`core → ui / views / panels / forms → main`。视图的 DOM 容器与侧栏文案只在 `web/js/views/registry.js` 登记，视图生命周期在 `main.js` 的 `VIEW_HOOKS` 挂接；视图级样式集中在 `web/css/views.css`。
 - **测试组织**：单元测试与被测模块同文件（`#[cfg(test)] mod tests`），需要临时目录或真实配置的集成测试放在各 crate 的 `tests/` 下，共享夹具放 `tests/common/mod.rs`。单个测试文件按资源域分文件：`crates/server/tests/api/` 下按进程、日志、监控、管理、文件、分组分域，`crates/core/src/tests/config/` 下按解析、校验、写回、路径、节点分文件，域内共享的装配放在同目录的 `support.rs` 或 `mod.rs`。
 
@@ -496,7 +528,8 @@ gugu audit --action process.start --json
 ```
 
 - **记什么** — 所有会改变状态的写请求：进程增删改、启停重启、健康检查、清空日志、分组启停重启、
-  重载配置、停止守护。GET 只读接口不进审计，所以审计面板自己的查询不会自我循环
+  重载配置、停止守护。GET 只读接口不进审计，所以审计面板自己的查询不会自我循环。
+  数据库的巡检与查询本身不改状态，但会执行外部客户端程序，`db.check` 与 `db.query` 同样记一条
 - **一条记录** — 时间、动作码与中文名、对象、HTTP 方法与路径、状态码、耗时、来源地址、
   客户端（`gugu-cli/<版本>` / WebUI / 其他 User-Agent）、认证结果（`none` / `key` / `denied`），
   失败时附错误原因（截断到 300 字）
@@ -603,6 +636,102 @@ flowchart TD
     E -->|通过| F["保留新内容，清理超过 10 份的旧备份，返回 200"]
     E -->|未通过| G["写回原内容并删除本次备份"]
     G --> H["返回 422，正文是工具输出"]
+```
+
+### 数据库（MySQL / MariaDB / PostgreSQL / Redis / SQLite）
+
+```toml
+[daemon.dbstack]
+# 写开关（默认关闭）。关闭时巡检、查询、看配置与备份都不受影响；
+# 开启后才能改配置、执行写语句、恢复或删除备份。
+write = false
+backup_dir = "backups/db"   # 备份落盘目录，相对路径以配置文件所在目录为基准
+keep = 7                    # 每个实例保留的备份份数，超出时删最旧的
+
+[[daemon.dbstack.instances]]
+name = "main"                       # 实例名：gugu db 与面板都用它
+kind = "mysql"                      # mysql / mariadb / postgres / redis / sqlite，缺省按 binary 或配置文件名推断
+binary = "C:/mysql/bin/mysqld.exe"  # 服务端程序；相对路径以配置文件所在目录为基准
+config = "C:/mysql/my.ini"          # 主配置，同上
+datadir = "C:/mysql/data"           # 数据目录：PID 与磁盘占用都用它
+port = 3306
+host = "127.0.0.1"
+socket = "/tmp/redis.sock"           # 可省：Redis 走 unix 套接字时填，客户端改用 -s 连接
+user = "root"
+password_env = "GUGU_MYSQL_PASSWORD" # 口令所在的环境变量名；口令本身不写进配置，也不回显
+database = "app"                    # 默认库：查询与逻辑备份的目标
+process = "mysql"                   # 关联的受管进程：启停与重载都转给它
+```
+
+这个模块负责「看清配置、静态巡检、执行语句、备份与恢复」，进程生命周期交给已有的进程管理。
+
+- **零新增依赖** — 查询、备份与版本探测全部调用本机客户端（`mysql` / `psql` / `redis-cli` / `sqlite3` /
+  `mysqldump` / `pg_dump`），不引入数据库驱动。定位顺序：实例 `binary` 同名或同前缀 → `binary` 同目录的
+  `<客户端>` 与 `<客户端>.exe` → `PATH`。找不到时返回 503 并点名缺哪个程序
+- **自动发现** — 一个实例都没登记时按安装惯例逐个探测候选：Linux 的 `/etc/mysql`、`/etc/my.cnf`、
+  `/etc/postgresql/<版本>/main`、`/usr/local/pgsql`、`/etc/redis`，macOS 的 Homebrew 路径，Windows 的
+  `C:/Program Files/MySQL/MySQL Server <版本>`、`C:/Program Files/MariaDB <版本>`、
+  `C:/Program Files/PostgreSQL/<版本>`、`C:/Program Files/Redis`、`C:/MySQL`、`C:/redis`；
+  再合并 `PATH` 里找得到且配置存在的引擎。程序与配置都在的候选才算一个实例，猜错不会产生条目。
+  SQLite 是文件而非服务，需要在 `daemon.dbstack.instances` 里显式登记库文件。发现到的实例只读可用，
+  巡检与查询不依赖任何写开关。
+- **参数与巡检** — 按引擎解析配置文法（ini、`key = value`、空格分隔三种），抽出端口、监听地址、数据目录、
+  最大连接数、缓冲与内存上限、持久化等关键参数，连同检查结论一起返回。检查码稳定、可程序判断，
+  例如 MySQL 的 `skip-grant-tables`、`public-bind`、`datadir-missing`，PostgreSQL 的 `bad-port`、
+  `weak-password-encryption`，Redis 的 `open-without-auth`、`daemonize-enabled`，SQLite 的
+  `freelist-large`、`wal-present`、`integrity-ok`
+- **连接数不连库** — 从系统套接字表统计实例监听端口上的 ESTABLISHED 连接，与进程视图同一口径，
+  不需要凭据，也不在数据库上留下登录记录
+- **启停与重载** — 实例用 `process` 关联受管进程，四个动作都转给 `/api/v1/processes/{name}/...`。
+  数据库的监听地址、端口与数据目录都在启动时读取，因此 `reload` 就是重启受管进程；
+  没登记 `process` 时返回 400 并指出该补哪个字段
+- **口令安全** — 配置里只写 `password_env`（环境变量名），口令在执行时经环境变量传给客户端
+  （`MYSQL_PWD` / `PGPASSWORD` / `REDISCLI_AUTH`），不出现在命令行参数、接口与日志里；配置预览与详情
+  对口令类键（`password` / `requirepass` / `masterauth` 等）一律遮盖成 `******`
+- **查询控制台** — `POST /{name}/query` 与 `gugu db query`。按首词判定只读：`SELECT` / `SHOW` / `DESCRIBE` /
+  `EXPLAIN` / `WITH` 与 Redis 的读子命令（`INFO` / `DBSIZE` / `CONFIG GET` / `CLIENT LIST` / `MEMORY USAGE`）
+  始终可用；其余一律按写语句处理，`daemon.dbstack.write` 关闭时直接拒绝。未知关键字同样按写处理，
+  写开关无法被绕过；一次只能提交一条语句（引号内的分号不计）。结果给出行数上限（缺省 200，最多 1000）、
+  截断标记、耗时与客户端原话，命令不经 shell
+- **备份** — MySQL 走 `mysqldump --single-transaction --quick --routines --events`，PostgreSQL 走
+  `pg_dump --clean --if-exists`，Redis 走 `redis-cli --rdb`，SQLite 走 `sqlite3 "VACUUM INTO '<目标>'"`。
+  文件名 `<实例>-<YYYYMMDD-HHMMSS>.<扩展名>`，同一秒重复时追加序号；备份不受写开关限制——
+  只读模式下仍然可以留一份快照
+- **恢复** — MySQL / PostgreSQL 用客户端回灌，SQLite 校验 16 字节文件头后先复制当前库为
+  `<库文件>.pre-restore-<时间戳>` 再原子改名覆盖，因此任何一次恢复都能退回。Redis 不支持在线恢复：
+  RDB 只在启动时读取，接口返回 400 并给出手工步骤（停库、覆盖 `dump.rdb`、重启）
+- **保留份数** — 每次备份后按文件名时间倒序保留 `keep` 份（1–100），更早的删除；清单里给出目录与份数
+- **改配置** — 与 Web 服务同一套路径约束：先词法规范化挡住 `..`，再解析真实路径挡住指向目录之外的软链，
+  目标必须是已存在的文件，单文件上限 2 MiB。数据库没有 `nginx -t` 那样的通用校验命令，
+  因此这里不承诺语法校验：写入前留底 `<文件名>.gugu-bak-<时间戳>`，写入后逐字节读回比对，
+  再重新巡检一次；读回不一致或巡检失败就回滚到原内容。面板上，口令被遮盖过的文件不允许直接编辑保存
+- **审计** — `db.check` / `db.query` / `db.save` / `db.start` / `db.stop` / `db.restart` / `db.reload` /
+  `db.backup` / `db.restore` / `db.backup.delete`，对象记实例名
+- **安全门槛** — `write = true` 且监听非回环地址又没有 `daemon.api_key` 时，守护进程拒绝启动：
+  写权限等于允许执行写语句、用备份覆盖数据库并改动配置，与终端、文件写、Web 服务写同一张门槛表
+- **配置项问题只展示不阻断** — 登记的实例缺引擎、缺配置与库文件或名字重复时，问题写进列表的 `problems`
+  与实例的 `problem`，守护进程照常启动，其余实例照常可用
+
+```mermaid
+flowchart TD
+    A["POST /api/v1/dbstack/{name}/query"] --> B["首词判定：只读集合之外一律按写语句处理"]
+    B -->|写语句且 write = false| R["403 DbReadOnly，提示开关字段"]
+    B -->|放行| C["定位客户端：binary 同名 / 同目录 / PATH"]
+    C -->|找不到| U["503 DbUnavailable，点名缺哪个程序"]
+    C --> D["拼参数直接执行，口令走环境变量"]
+    D --> E["解析表头与行：列名、行数、截断、耗时"]
+    E --> F["返回结果与客户端原话；写语句记 db.query 审计"]
+```
+
+```mermaid
+flowchart LR
+    B["POST /{name}/backups"] --> C["按引擎导出：mysqldump / pg_dump / redis-cli --rdb / VACUUM INTO"]
+    C --> D["落到 backup_dir，文件名带实例与时间戳"]
+    D --> E["按 keep 清理更旧的备份"]
+    R["POST /{name}/restore"] --> G{"引擎能否在线恢复"}
+    G -->|Redis| H["400：停库覆盖 dump.rdb 后重启"]
+    G -->|"MySQL / PostgreSQL / SQLite"| I["回灌；SQLite 先留 .pre-restore 退路"]
+    I --> J["写 db.restore 审计"]
 ```
 
 ### WebUI 内置终端

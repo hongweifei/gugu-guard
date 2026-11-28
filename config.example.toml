@@ -45,6 +45,30 @@ port = 9090
 # config = "C:/nginx/conf/nginx.conf"  # 主配置，同上
 # admin = "http://127.0.0.1:2019"      # 仅 Caddy：管理接口地址，非默认端口时填
 
+# 数据库管理 (可选)：纳管 MySQL / MariaDB / PostgreSQL / Redis / SQLite，巡检参数、看改配置、
+# 执行语句、整库备份与恢复，启停交给进程管理。一个实例都没登记时按安装惯例自动发现，
+# 只读能力零配置可用；SQLite 是文件而非服务，需要显式登记。
+[daemon.dbstack]
+# 写开关 (默认关闭)。只读时巡检、查询、读配置与备份照常可用；
+# 设为 true 才能改配置、执行写语句、恢复与删除备份，且监听非回环地址时必须配置 daemon.api_key。
+# write = false
+# backup_dir = "backups/db"    # 备份落盘目录，相对路径以本配置文件所在目录为基准
+# keep = 7                     # 每个实例保留的备份份数，超出时删最旧的 (1–100)
+
+# [[daemon.dbstack.instances]]
+# name = "main"                       # 实例名，gugu db 与面板都用它
+# kind = "mysql"                      # mysql / mariadb / postgres / redis / sqlite，缺省按 binary 或配置文件名推断
+# binary = "C:/mysql/bin/mysqld.exe"  # 服务端程序；相对路径以本配置文件所在目录为基准
+# config = "C:/mysql/my.ini"          # 主配置，同上
+# datadir = "C:/mysql/data"           # 数据目录：PID 与磁盘占用都用它
+# port = 3306
+# host = "127.0.0.1"
+# socket = "/tmp/redis.sock"          # 可省：Redis 走 unix 套接字时填，客户端改用 -s 连接
+# user = "root"
+# password_env = "GUGU_MYSQL_PASSWORD"  # 口令所在的环境变量名；口令本身不写进配置，也不回显
+# database = "app"                    # 默认库：查询与逻辑备份的目标
+# process = "mysql"                   # 关联的受管进程：启停与重载都转给它
+
 # 版本更新 (可选)。侧栏版本号是入口：检查最新发布、一键下载安装、替换后自动重启。
 # 来源 github / gitee 读各自的 release 列表，manifest 读自建 JSON：
 # {"version":"0.2.0","notes":"…","assets":{"windows-x86_64":"https://…/gugu.zip"}}

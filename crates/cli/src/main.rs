@@ -227,7 +227,9 @@ enum Commands {
         action: WebAction,
     },
 
-    #[command(about = "数据库：MySQL / MariaDB / PostgreSQL / Redis / SQLite 的巡检与配置")]
+    #[command(
+        about = "数据库：MySQL / MariaDB / PostgreSQL / Redis / SQLite 的巡检、查询、备份与启停"
+    )]
     Db {
         #[command(subcommand)]
         action: DbAction,

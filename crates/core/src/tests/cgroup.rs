@@ -198,8 +198,8 @@ mod linux_protocol {
     use std::fs;
     use std::path::PathBuf;
 
-    use crate::cgroup::linux::{enable_controllers, write_limits};
-    use crate::cgroup::{Cgroup, CgroupSpec};
+    use crate::cgroup::linux::{enable_controllers, write_limits, Cgroup};
+    use crate::cgroup::CgroupSpec;
     use crate::tests::support::{tempdir, TempDir};
 
     fn fake_mount(controllers: &str) -> (TempDir, PathBuf) {

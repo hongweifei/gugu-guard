@@ -193,7 +193,7 @@ mod tests {
         #[cfg(windows)]
         let (binary, args) = ("cmd", vec!["/C", "cd"]);
         #[cfg(unix)]
-        let (binary, args) = ("pwd", vec![]);
+        let (binary, args) = ("pwd", Vec::<&str>::new());
         let exec =
             exec_in(Path::new(binary), args, Duration::from_secs(5), &dir).expect("命令应能执行");
         let canonical = std::fs::canonicalize(&dir).expect("取真实路径");

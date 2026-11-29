@@ -1,6 +1,7 @@
 // 视图注册表：导航顺序、标题文案、顶栏工具归属、生命周期与可用性都登记在这一份。
 // 侧栏导航、标题栏与视图切换都读它；新增视图只改这里与 index.html 对应的 section。
 
+import { agentActivate, agentDeactivate } from './agent/index.js';
 import { auditActivate } from './audit.js';
 import { dbstackActivate } from './dbstack/index.js';
 import { filesActivate, filesDeactivate } from './files/index.js';
@@ -67,6 +68,16 @@ export const VIEWS = {
         leave: terminalDeactivate,
         available: (node) => node === 'local',
         blocked: '终端只在本机可用，切回本机后再打开',
+    },
+    agent: {
+        order: 7,
+        dom: 'view-agent',
+        title: 'agent',
+        sub: 'ACP agent 会话：驱动外部 agent，按档位决定它能做什么',
+        tools: [],
+        icon: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="5" width="15" height="11" rx="3"/><circle cx="7.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="12.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><path d="M10 5V2.5"/></svg>',
+        enter: agentActivate,
+        leave: agentDeactivate,
     },
 };
 

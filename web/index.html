@@ -459,6 +459,88 @@
             <div class="term-body" id="term-body"></div>
             <div class="term-hint" id="term-hint" hidden></div>
         </section>
+
+        <!-- agent 视图 -->
+        <section class="view view-agent" id="view-agent" aria-label="agent 会话" hidden>
+            <div class="master-bar">
+                <p class="note" id="agent-mode">读取中…</p>
+                <div class="master-tools">
+                    <button type="button" class="btn btn-sm" id="agent-refresh">刷新</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="agent-new-open">新建会话</button>
+                </div>
+            </div>
+            <div class="master-body">
+                <aside class="master-side" aria-label="会话列表">
+                    <form class="agent-form" id="agent-form" hidden>
+                        <div class="field">
+                            <label for="agent-form-agent">agent</label>
+                            <select id="agent-form-agent"></select>
+                        </div>
+                        <div class="grid-2">
+                            <div class="field">
+                                <label for="agent-form-policy">权限档位</label>
+                                <select id="agent-form-policy"></select>
+                            </div>
+                            <div class="field">
+                                <label for="agent-form-node">节点</label>
+                                <select id="agent-form-node"></select>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="agent-form-cwd">工作目录</label>
+                            <input type="text" id="agent-form-cwd" placeholder="缺省用 agent 定义里的目录" autocomplete="off" spellcheck="false">
+                            <p class="hint">工作区档的可写范围就是这里</p>
+                        </div>
+                        <div class="field">
+                            <label for="agent-form-title">标题</label>
+                            <input type="text" id="agent-form-title" placeholder="可选" autocomplete="off" spellcheck="false">
+                        </div>
+                        <div class="agent-form-foot">
+                            <button type="button" class="btn btn-sm" id="agent-form-cancel">取消</button>
+                            <button type="submit" class="btn btn-primary btn-sm" id="agent-form-ok">创建</button>
+                        </div>
+                    </form>
+                    <div class="master-list" id="agent-list"></div>
+                    <div class="master-list-empty" id="agent-list-empty" hidden>
+                        <strong>还没有会话</strong>
+                        <span>在 <code>[daemon.agent]</code> 里打开 <code>enabled</code> 并登记 agent 后即可新建。</span>
+                    </div>
+                </aside>
+                <div class="agent-main">
+                    <header class="master-head" id="agent-head" hidden>
+                        <div class="master-head-text">
+                            <div class="master-title-line">
+                                <span class="dot" id="agent-dot" data-state="stopped"></span>
+                                <h2 id="agent-title">未选择会话</h2>
+                                <span class="master-badges" id="agent-badges"></span>
+                            </div>
+                            <p class="master-path mono" id="agent-path"></p>
+                        </div>
+                        <div class="master-actions">
+                            <button type="button" class="btn btn-sm" id="agent-resume" hidden>续接</button>
+                            <button type="button" class="btn btn-sm" id="agent-close" disabled>关闭</button>
+                            <button type="button" class="btn btn-sm" id="agent-remove" disabled>删除</button>
+                        </div>
+                    </header>
+
+                    <div class="agent-log" id="agent-log" role="log" aria-live="polite" hidden></div>
+
+                    <div class="agent-compose" id="agent-compose" hidden>
+                        <textarea id="agent-input" rows="3" placeholder="给 agent 一句话，Enter 发送，Shift+Enter 换行" spellcheck="false"></textarea>
+                        <div class="agent-compose-bar">
+                            <span class="note" id="agent-input-hint"></span>
+                            <button type="button" class="btn btn-sm" id="agent-cancel" hidden>取消本轮</button>
+                            <button type="button" class="btn btn-primary btn-sm" id="agent-send" disabled>发送</button>
+                        </div>
+                    </div>
+
+                    <div class="master-list-empty agent-empty" id="agent-empty">
+                        <strong>选择左侧会话开始对话</strong>
+                        <span>agent 子进程跑在会话所属的节点上，文件与命令都作用于那台机器；权限档位决定它能做什么。</span>
+                    </div>
+                </div>
+            </div>
+        </section>
     </main>
 </div>
 

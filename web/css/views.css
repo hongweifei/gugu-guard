@@ -1202,3 +1202,225 @@
 .db-backup-act .btn + .btn {
     margin-left: 6px;
 }
+
+/* ── agent 视图 ───────────────────────────────────────── */
+/* 主从骨架与 Web 服务、数据库共用；这里只补对话区：
+   一杯会话列表在左，右侧是元信息、消息流与输入框。 */
+.view-agent {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: calc(100vh - var(--topbar-h));
+    padding-bottom: 16px;
+}
+
+.agent-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+}
+
+.agent-form .field {
+    margin: 0;
+}
+
+.agent-form-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.agent-main {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+}
+
+.agent-main .master-head {
+    flex: 0 0 auto;
+}
+
+.agent-log {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-raised);
+    overflow-y: auto;
+}
+
+.agent-line {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 100%;
+}
+
+.agent-line-user {
+    align-items: flex-end;
+}
+
+.agent-line-agent {
+    align-items: flex-start;
+}
+
+.agent-bubble {
+    max-width: min(680px, 92%);
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    font-size: .84rem;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.agent-bubble-user {
+    border: 1px solid var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--fg);
+}
+
+.agent-bubble-agent {
+    border: 1px solid var(--line);
+    background: var(--bg-sunken);
+    color: var(--fg);
+}
+
+.agent-thought {
+    max-width: min(680px, 92%);
+    padding: 6px 10px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--fg-3);
+    font-size: .78rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+}
+
+.agent-tool {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 10px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-sm);
+    color: var(--fg-2);
+    font-size: .76rem;
+    overflow-wrap: anywhere;
+}
+
+.agent-tool-kind {
+    flex: 0 0 auto;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--bg-hover);
+    color: var(--fg-3);
+    font-family: var(--mono);
+    font-size: .7rem;
+}
+
+.agent-tool-failed {
+    border-color: var(--bad);
+    color: var(--bad);
+}
+
+.agent-permission {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    font-size: .76rem;
+}
+
+.agent-permission-allow {
+    background: var(--ok-soft);
+    color: var(--ok);
+}
+
+.agent-permission-deny {
+    background: var(--bad-soft);
+    color: var(--bad);
+}
+
+.agent-permission-reason {
+    color: var(--fg-3);
+}
+
+.agent-plan {
+    margin: 0;
+    padding: 8px 12px 8px 28px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--fg-2);
+    font-size: .78rem;
+    line-height: 1.7;
+}
+
+.agent-status {
+    align-self: center;
+    color: var(--fg-3);
+    font-size: .72rem;
+}
+
+.agent-error {
+    padding: 6px 10px;
+    border: 1px solid var(--bad);
+    border-radius: var(--radius-sm);
+    background: var(--bad-soft);
+    color: var(--bad);
+    font-size: .78rem;
+    white-space: pre-wrap;
+}
+
+.agent-compose {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.agent-compose textarea {
+    width: 100%;
+    min-height: 66px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--bg-sunken);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: .84rem;
+    line-height: 1.6;
+    resize: vertical;
+}
+
+.agent-compose textarea:focus {
+    outline: none;
+    border-color: var(--accent-line);
+}
+
+.agent-compose-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.agent-compose-bar .note {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.agent-empty {
+    margin-top: 12px;
+}

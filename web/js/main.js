@@ -21,6 +21,7 @@ import { initLogs, logsActivate, logsReset } from './panels/logs.js';
 import { metricsActivate } from './panels/metrics.js';
 import { initAudit } from './views/audit.js';
 import { initTerminal } from './views/terminal.js';
+import { initAgent } from './views/agent/index.js';
 import { initUpdate, refreshUpdateBadge } from './panels/update.js';
 import { closeDrawer, initDrawer, openDrawer } from './panels/drawer.js';
 import { initFsPicker } from './forms/fs.js';
@@ -64,6 +65,7 @@ function boot() {
     initDbstack();
     initAudit();
     initTerminal();
+    initAgent();
     initUpdate({ onRestarted: afterUpdateRestart });
     initProcessForm({ onSaved: afterSave });
 

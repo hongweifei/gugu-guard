@@ -72,7 +72,7 @@ function render(data) {
     if (!entries.length) {
         table.hidden = true;
         empty.hidden = false;
-        empty.innerHTML = '<h3>暂无操作记录</h3><p>只有改变状态的写操作（启停、增删改、重载、上传与数据库操作）才会记入审计</p>';
+        empty.innerHTML = '<h3>暂无操作记录</h3><p>写操作与数据库巡检、查询、配置校验都会记入审计</p>';
         return;
     }
 

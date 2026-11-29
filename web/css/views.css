@@ -711,6 +711,11 @@
     white-space: pre-wrap;
 }
 
+/* 证书详情字段多，放高一档，避免一屏看不全 */
+.master-report-out.cert-detail {
+    max-height: 46vh;
+}
+
 .master-note {
     margin: 0;
     padding: 8px 12px;
@@ -782,7 +787,34 @@
 }
 
 .wt-tls {
-    width: 76px;
+    width: 152px;
+}
+
+/* TLS 列的一张证书：徽标给结论与剩余天数，下一行是到期日。 */
+.web-tls-item {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+}
+
+.web-tls-item + .web-tls-item {
+    margin-top: 6px;
+}
+
+.web-tls-item:hover .badge {
+    filter: brightness(1.15);
+}
+
+.web-tls-meta {
+    display: block;
+    margin-top: 2px;
+    font-size: .7rem;
+    color: var(--fg-3);
+    overflow-wrap: anywhere;
 }
 
 .wt-file {

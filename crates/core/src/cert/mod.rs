@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::config::path_to_forward_slashes;
+
 mod acme;
 mod config;
 mod key;
@@ -180,8 +182,8 @@ pub const WARN_DAYS: i64 = 30;
 pub fn inspect(target: &Target, now: DateTime<Utc>) -> Inspection {
     let mut inspection = Inspection {
         name: target.name.clone(),
-        cert: target.cert.display().to_string(),
-        key: target.key.as_ref().map(|path| path.display().to_string()),
+        cert: path_to_forward_slashes(&target.cert),
+        key: target.key.as_deref().map(path_to_forward_slashes),
         origin: target.origin.clone(),
         source: target.source,
         chains: Vec::new(),
@@ -230,7 +232,7 @@ pub fn inspect(target: &Target, now: DateTime<Utc>) -> Inspection {
 
 /// 读一个文件并解析，供只需要证书字段的调用方（例如站点表）使用。
 pub fn read(path: &Path, now: DateTime<Utc>) -> Chain {
-    let shown = path.display().to_string();
+    let shown = path_to_forward_slashes(path);
     match std::fs::read(path) {
         Ok(bytes) => parse_chain(&shown, &bytes, now),
         Err(error) => parse::failed(&shown, format!("读不到 {shown}：{error}")),

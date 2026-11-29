@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::config::path_to_forward_slashes;
+
 use super::acme::{self, Issued};
 use super::config::{AcmeConfig, AcmeOrder};
 
@@ -43,7 +45,7 @@ pub fn plan(settings: &AcmeConfig, now: DateTime<Utc>) -> Vec<PlanItem> {
             PlanItem {
                 name: order.name.clone(),
                 domains: order.domains.clone(),
-                cert: order.cert.display().to_string(),
+                cert: path_to_forward_slashes(&order.cert),
                 due,
                 days_left,
                 reason,

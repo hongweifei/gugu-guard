@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod cert;
 pub mod cgroup;
 pub mod config;
 pub mod dbstack;
@@ -23,6 +24,7 @@ pub use manager::SharedManager;
 
 #[cfg(test)]
 mod tests {
+    mod cert;
     mod cgroup;
     mod config;
     mod logs;

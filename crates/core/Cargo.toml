@@ -21,9 +21,16 @@ zip = { workspace = true }
 tar = { workspace = true }
 flate2 = { workspace = true }
 sha2 = { workspace = true }
+x509-parser = "0.18.1"
+rsa = { version = "0.9.10", default-features = false, features = ["std"] }
+p256 = { version = "0.13.2", default-features = false, features = ["arithmetic", "pkcs8", "std"] }
+p384 = { version = "0.13.1", default-features = false, features = ["arithmetic", "pkcs8", "std"] }
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std", "pkcs8"] }
 
 [dev-dependencies]
-# 无：测试用临时目录见 src/tests/support.rs（避免 tempfile 的传递依赖）
+rcgen = { version = "0.14.7", default-features = false, features = ["pem", "ring"] }
+time = "0.3"
+# 临时目录见 src/tests/support.rs（避免 tempfile 的传递依赖）
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

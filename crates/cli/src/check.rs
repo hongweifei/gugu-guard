@@ -222,6 +222,46 @@ pub(crate) fn run(config_path: &Path) -> Result<()> {
         }
     }
 
+    let agent_problems = config.daemon.agent.problems();
+    if !agent_problems.is_empty() {
+        for problem in &agent_problems {
+            println!("  ✗ agent: {problem}");
+            problems += 1;
+        }
+    } else if !config.daemon.agent.enabled {
+        println!("  agent: 未启用");
+    } else {
+        let agent = &config.daemon.agent;
+        let policies: Vec<&str> = agent.allow.iter().map(|policy| policy.as_str()).collect();
+        println!(
+            "  agent: {} 个定义；档位 {}；命令执行{}",
+            agent.agents.len(),
+            policies.join(" / "),
+            if agent.terminal { "允许" } else { "关闭" }
+        );
+        for entry in &agent.agents {
+            let cwd = entry
+                .cwd
+                .as_ref()
+                .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+            println!(
+                "  ✓ {}  {}{}{}",
+                entry.display_name(),
+                entry.command,
+                if entry.args.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", entry.args.join(" "))
+                },
+                match cwd {
+                    Some(path) if path.is_dir() => format!("  [cwd: {}]", path.display()),
+                    Some(path) => format!("  [!] 工作目录不存在 {}", path.display()),
+                    None => String::new(),
+                }
+            );
+        }
+    }
+
     if problems == 0 {
         if config.unknown_keys.is_empty() {
             println!("结果: 配置有效");

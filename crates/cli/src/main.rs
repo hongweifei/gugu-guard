@@ -235,6 +235,12 @@ enum Commands {
         action: DbAction,
     },
 
+    #[command(about = "agent：驱动 ACP agent（Claude Code / Gemini CLI / Codex 适配器）的会话")]
+    Agent {
+        #[command(subcommand)]
+        action: AgentAction,
+    },
+
     /// 内部：等旧进程退出后换入新二进制并重启（由更新流程拉起）
     #[command(name = "__apply-update", hide = true)]
     ApplyUpdate {
@@ -581,6 +587,90 @@ enum DbAction {
     },
 }
 
+/// `gugu agent` 的子命令：会话由中心节点持有，`--on` 选会话作用于哪台节点。
+#[derive(Subcommand)]
+pub(crate) enum AgentAction {
+    #[command(about = "列出会话：状态、agent、节点、档位与轮数")]
+    List {
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "列出可选的外部 agent 定义与允许的权限档位")]
+    Agents {
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "新建会话并启动 agent 子进程")]
+    New {
+        /// agent 标识，取自 `gugu agent agents`
+        #[arg(short, long)]
+        agent: String,
+        /// 权限档位：read-only / workspace / full，缺省只读
+        #[arg(short, long, default_value = "read-only")]
+        policy: gugu_core::config::AgentPolicy,
+        /// 会话工作目录；缺省用 agent 定义里的 cwd
+        #[arg(long)]
+        cwd: Option<String>,
+        /// 面板与列表里的标题；缺省由 agent 与目录拼成
+        #[arg(short, long)]
+        title: Option<String>,
+        /// 会话作用于哪台节点：local 或 `gugu nodes` 里的标识
+        #[arg(long)]
+        on: Option<String>,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "查看会话详情与最近事件")]
+    Show {
+        id: String,
+        /// 回放的事件条数
+        #[arg(short, long, default_value_t = 50)]
+        events: usize,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "向会话发一轮提示并回放输出")]
+    Prompt {
+        id: String,
+        /// 提示正文；多段参数按空格拼接
+        #[arg(required = true, trailing_var_arg = true)]
+        text: Vec<String>,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "请求取消当前一轮")]
+    Cancel { id: String },
+
+    #[command(about = "关闭会话的 agent 子进程，历史保留")]
+    Close {
+        id: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "续接已关闭的会话（需要外部 agent 支持 session/load）")]
+    Resume {
+        id: String,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "删除会话的本地记录")]
+    Rm { id: String },
+}
+
 #[derive(Subcommand)]
 enum DaemonAction {
     #[command(about = "后台启动守护进程（分离运行，日志进文件）")]
@@ -650,6 +740,7 @@ async fn main() -> Result<()> {
         | Commands::Fs { .. }
         | Commands::Web { .. }
         | Commands::Db { .. }
+        | Commands::Agent { .. }
         | Commands::Reload) => {
             let server_url = client::get_server_url(&config_path, cli.server.as_deref())?;
             let api_key = client::get_api_key(&config_path, cli.api_key.as_deref())?;

@@ -3,8 +3,9 @@
 //! 传输与输出分开：本文件只管请求（含 `--node` 的代理路径改写）与错误口径，
 //! 表格、日志行与格式化在 [`output`]，响应体形状在 [`types`]；
 //! 各命令域按职责分文件：[`commands`] 进程与运维、[`update`] 更新、
-//! [`fs`] 文件管理、[`web`] Web 服务器、[`cert`] 证书。
+//! [`fs`] 文件管理、[`web`] Web 服务器、[`cert`] 证书、[`agent`] ACP 会话。
 
+mod agent;
 mod cert;
 mod commands;
 mod db;
@@ -164,6 +165,12 @@ pub(crate) async fn run_client(
         Commands::Web { action } => web::dispatch(&api, action).await?,
 
         Commands::Db { action } => db::dispatch(&api, action).await?,
+
+        Commands::Agent { action } => {
+            // 会话由中心节点持有，会话落点是请求体里的字段，不走 --node 的代理前缀。
+            let hub = ApiHelper::new(&client, server_url, api_key, None)?;
+            agent::dispatch(&hub, action).await?;
+        }
 
         // main 只把客户端命令交给这里；本地命令在 main 里就地处理。
         Commands::Run

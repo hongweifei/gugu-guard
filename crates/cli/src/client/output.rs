@@ -10,6 +10,7 @@ use gugu_core::audit::AuditEntry;
 use gugu_core::history::{ExitEvent, ExitStats, MetricPoint, TrafficPoint};
 use gugu_core::logs::{LogLevel, LogSearchReport, ParsedLine};
 use gugu_core::process::{LogEntry, LogStream};
+use gugu_server::agent::{AgentView, Event, EventRecord, PromptResult, SessionDetail, SessionMeta};
 
 use super::types::{NodesResponse, UpdateSnapshot};
 
@@ -1025,5 +1026,189 @@ fn local_stamp(at: &str) -> String {
             .format("%m-%d %H:%M")
             .to_string(),
         Err(_) => at.to_string(),
+    }
+}
+
+// ── agent 会话 ─────────────────────────────────────────
+
+pub(crate) fn print_agent_sessions(sessions: &[SessionMeta]) {
+    if sessions.is_empty() {
+        println!("还没有会话，用 `gugu agent new --agent <名字>` 建一个");
+        return;
+    }
+    let mut table = new_table(vec![
+        "会话", "标题", "状态", "agent", "节点", "档位", "轮数", "更新",
+    ]);
+    for session in sessions {
+        let tone = match session.status {
+            gugu_server::agent::SessionStatus::Ready => Color::Green,
+            gugu_server::agent::SessionStatus::Busy => Color::Cyan,
+            gugu_server::agent::SessionStatus::Connecting => Color::Yellow,
+            gugu_server::agent::SessionStatus::Closed => Color::White,
+            gugu_server::agent::SessionStatus::Failed => Color::Red,
+        };
+        let status = Cell::new(status_label(session.status.as_str())).fg(tone);
+        let mut title = session.title.clone();
+        if !session.note.is_empty() && !session.status.is_live() {
+            title.push_str(&format!("（{}）", session.note));
+        }
+        table.add_row(vec![
+            Cell::new(&session.id),
+            Cell::new(title),
+            status,
+            Cell::new(&session.agent_label),
+            Cell::new(&session.node_label),
+            Cell::new(session.policy.to_string()),
+            Cell::new(session.turns),
+            Cell::new(local_stamp(&session.updated_at.to_rfc3339())),
+        ]);
+    }
+    println!("{table}");
+}
+
+pub(crate) fn print_agent_definitions(
+    agents: &[AgentView],
+    allow: &[String],
+    enabled: bool,
+    terminal: bool,
+) {
+    if !enabled {
+        println!("agent 功能未启用：把 daemon.agent.enabled 设为 true");
+    }
+    if agents.is_empty() {
+        println!("没有定义 agent：在 [[daemon.agent.agents]] 里登记命令与参数");
+    } else {
+        let mut table = new_table(vec![
+            "名字",
+            "显示名",
+            "命令",
+            "参数",
+            "工作目录",
+            "环境变量",
+        ]);
+        for agent in agents {
+            table.add_row(vec![
+                Cell::new(&agent.name),
+                Cell::new(&agent.label),
+                Cell::new(&agent.command),
+                Cell::new(agent.args.join(" ")),
+                Cell::new(agent.cwd.clone().unwrap_or_default()),
+                Cell::new(agent.env_keys.join(",")),
+            ]);
+        }
+        println!("{table}");
+    }
+    let policies = if allow.is_empty() {
+        "无".to_string()
+    } else {
+        allow.join("、")
+    };
+    println!("可选权限档位：{policies}");
+    println!(
+        "命令执行：{}",
+        if terminal {
+            "允许（工作区与完全允许档内可用）"
+        } else {
+            "已关闭"
+        }
+    );
+}
+
+pub(crate) fn print_agent_detail(detail: &SessionDetail) {
+    let meta = &detail.meta;
+    println!("会话      {}", meta.id);
+    println!("标题      {}", meta.title);
+    println!("agent     {}（{}）", meta.agent_label, meta.agent);
+    println!("节点      {}", meta.node_label);
+    println!("工作目录  {}", meta.cwd);
+    println!("权限档位  {}", meta.policy);
+    println!("状态      {}", meta.status.as_str());
+    if !meta.note.is_empty() {
+        println!("备注      {}", meta.note);
+    }
+    println!("轮数      {}", meta.turns);
+    println!(
+        "续接      {}",
+        if meta.loadable {
+            "支持 session/load"
+        } else {
+            "外部 agent 未声明 session/load，历史只能查看"
+        }
+    );
+    if meta.resumed {
+        println!("本次连接  由 session/load 续接");
+    }
+    if !detail.events.is_empty() {
+        println!("最近事件");
+        for record in &detail.events {
+            if let Some(line) = describe(&record.event) {
+                println!("  {} {}", local_stamp(&record.at.to_rfc3339()), line);
+            }
+        }
+    }
+}
+
+/// 一轮提示返回后回放这一轮的输出，并把停止原因与耗时放在末尾。
+pub(crate) fn print_agent_reply(events: &[EventRecord], result: &PromptResult) {
+    for record in events {
+        // 状态变化与用户回声不属于回复正文，详情里已经单独展示。
+        if matches!(
+            record.event,
+            Event::Status { .. } | Event::UserMessage { .. } | Event::Stop { .. }
+        ) {
+            continue;
+        }
+        if let Some(line) = describe(&record.event) {
+            println!("{line}");
+        }
+    }
+    println!();
+    println!("（{}，{} ms）", result.stop_reason, result.elapsed_ms);
+}
+
+/// 事件转成一行文字；工具与权限留在流里，方便对照 agent 的动作。
+fn describe(event: &Event) -> Option<String> {
+    match event {
+        Event::Message { text } => Some(text.clone()),
+        Event::Thought { text } => Some(format!("（思考）{text}")),
+        Event::Tool {
+            title,
+            kind,
+            status,
+            ..
+        } => Some(format!("[工具 {kind}/{status}] {title}")),
+        Event::Permission {
+            tool,
+            decision,
+            reason,
+        } => Some(if reason.is_empty() {
+            format!("[权限 {decision}] {tool}")
+        } else {
+            format!("[权限 {decision}] {tool}：{reason}")
+        }),
+        Event::Plan { entries } => Some(format!("[计划] {}", entries.join("；"))),
+        Event::Stop { reason } => Some(format!("[结束] {reason}")),
+        Event::Error { message } => Some(format!("[错误] {message}")),
+        Event::Status { state, note } => {
+            let label = status_label(state);
+            Some(if note.is_empty() || note == label {
+                format!("[状态] {label}")
+            } else {
+                format!("[状态] {label}：{note}")
+            })
+        }
+        Event::UserMessage { text } => Some(format!("> {text}")),
+    }
+}
+
+/// 会话状态的中文说法；事件里带的是英文标识，列表与回放共用一套。
+fn status_label(state: &str) -> &str {
+    match state {
+        "connecting" => "连接中",
+        "ready" => "就绪",
+        "busy" => "运行中",
+        "closed" => "已关闭",
+        "failed" => "失败",
+        other => other,
     }
 }

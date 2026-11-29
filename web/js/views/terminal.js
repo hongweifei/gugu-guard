@@ -34,6 +34,7 @@ let term = null;
 let fit = null;
 let socket = null;
 let ready = false;
+let lastSize = '';
 let fitTimer = null;
 let active = false;
 
@@ -149,10 +150,13 @@ function ensureTerminal() {
             socket.send(JSON.stringify({ type: 'input', data }));
         }
     });
-    term.onResize(({ cols, rows }) => {
-        if (ready && socket?.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ type: 'resize', cols, rows }));
-        }
+    term.onResize(sendSize);
+
+    // 字体落定后字符宽度才稳定，量一次再对齐 PTY。
+    document.fonts?.ready.then(() => {
+        if (!term) return;
+        fitTerminal();
+        sendSize();
     });
 }
 
@@ -165,6 +169,15 @@ function fitTerminal() {
     }
 }
 
+/// 把渲染尺寸告诉 PTY。会话就绪之前算出的尺寸发不出去，由就绪时这一次补齐。
+function sendSize() {
+    if (!term || !ready || socket?.readyState !== WebSocket.OPEN) return;
+    const size = `${term.cols}x${term.rows}`;
+    if (size === lastSize) return;
+    lastSize = size;
+    socket.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+}
+
 function connect() {
     disconnect();
     ensureTerminal();
@@ -173,6 +186,7 @@ function connect() {
     const token = state.apiKey ? `?token=${encodeURIComponent(state.apiKey)}` : '';
     setStatus('连接中', 'connecting');
     ready = false;
+    lastSize = '';
 
     const ws = new WebSocket(`${proto}//${location.host}${API_BASE}/terminal/ws${token}`);
     socket = ws;
@@ -190,6 +204,9 @@ function connect() {
         }
         if (message.type === 'ready') {
             ready = true;
+            // 会话建立前算出的尺寸发不出去，就绪后按当前排版补一次，PTY 才不会停在默认 80 列。
+            fitTerminal();
+            sendSize();
             setStatus('已连接', 'open');
             $('term-meta').textContent = `${message.shell} · ${message.cwd} · 空闲 ${Math.round(message.idle_timeout_secs / 60)} 分钟自动关闭`;
         } else if (message.type === 'data') {

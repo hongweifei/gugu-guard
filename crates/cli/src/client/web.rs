@@ -99,6 +99,8 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &WebAction) -> Result<
             }
             println!("校验通过（{} ms）", saved.check.elapsed_ms);
         }
+
+        WebAction::Cert { action } => super::cert::dispatch(api, action).await?,
     }
     Ok(())
 }

@@ -451,6 +451,33 @@ enum WebAction {
         #[arg(short, long)]
         file: Option<PathBuf>,
     },
+
+    #[command(about = "证书：巡检到期与配对，签发与续期 ACME 订单")]
+    Cert {
+        #[command(subcommand)]
+        action: CertAction,
+    },
+}
+
+/// `gugu web cert` 的子命令：巡检只读，签发与续期走 `daemon.certs.acme`。
+#[derive(Subcommand)]
+enum CertAction {
+    #[command(about = "巡验证书：到期时间、域名覆盖、私钥配对、链完整性与续期计划")]
+    List {
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "签发或续期证书；指定订单名可单独签发，忽略续期阈值")]
+    Renew {
+        /// 订单名，与 daemon.certs.acme.orders 里的 name 一致
+        #[arg(long)]
+        name: Option<String>,
+        /// 以 JSON 输出，便于脚本消费
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// `gugu db` 的子命令：实例名字与 `daemon.dbstack.instances` 里的 name 一致。

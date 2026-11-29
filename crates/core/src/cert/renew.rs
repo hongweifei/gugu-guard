@@ -5,13 +5,13 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::acme::{self, Issued};
 use super::config::{AcmeConfig, AcmeOrder};
 
 /// 一个订单的续期判断。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlanItem {
     pub name: String,
     pub domains: Vec<String>,
@@ -23,7 +23,7 @@ pub struct PlanItem {
 }
 
 /// 一次续期的结果。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Outcome {
     pub name: String,
     pub ok: bool,

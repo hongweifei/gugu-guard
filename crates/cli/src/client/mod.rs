@@ -3,8 +3,9 @@
 //! 传输与输出分开：本文件只管请求（含 `--node` 的代理路径改写）与错误口径，
 //! 表格、日志行与格式化在 [`output`]，响应体形状在 [`types`]；
 //! 各命令域按职责分文件：[`commands`] 进程与运维、[`update`] 更新、
-//! [`fs`] 文件管理、[`web`] Web 服务器。
+//! [`fs`] 文件管理、[`web`] Web 服务器、[`cert`] 证书。
 
+mod cert;
 mod commands;
 mod db;
 mod fs;

@@ -627,6 +627,177 @@ pub(crate) fn print_web_check(report: &gugu_core::webstack::CheckReport) {
     }
 }
 
+// ── 证书 ─────────────────────────────────────────────
+
+/// 巡检汇总：每张证书一行，问题逐条列在表下。
+pub(crate) fn print_cert_inspections(
+    inspections: &[gugu_core::cert::Inspection],
+    warn_days: i64,
+    acme_enabled: bool,
+) {
+    let failing = inspections.iter().filter(|item| !item.ok).count();
+    let expiring = inspections
+        .iter()
+        .filter(|item| {
+            item.findings
+                .iter()
+                .any(|finding| finding.code == "cert.expiring")
+        })
+        .count();
+    println!(
+        "纳管 {} 张证书（通过 {}、不通过 {failing}、临期 {expiring}；临期阈值 {warn_days} 天）",
+        inspections.len(),
+        inspections.len() - failing
+    );
+    println!(
+        "自动续期{}",
+        if acme_enabled {
+            "已启用"
+        } else {
+            "未启用（daemon.certs.acme.enabled 为 false）"
+        }
+    );
+
+    if inspections.is_empty() {
+        println!("没有待检证书：在 daemon.webstack.instances 里纳管 nginx / Caddy，或写 [daemon.certs.entries]");
+        return;
+    }
+
+    let mut table = new_table(vec!["名称", "来源", "到期", "剩余", "结论"]);
+    for item in inspections {
+        table.add_row(vec![
+            Cell::new(&item.name),
+            Cell::new(&item.origin),
+            Cell::new(cert_expiry(item)),
+            Cell::new(cert_remaining(item)),
+            cert_verdict(item),
+        ]);
+    }
+    println!("{table}");
+
+    let problems: Vec<_> = inspections
+        .iter()
+        .filter(|item| !item.findings.is_empty())
+        .collect();
+    if !problems.is_empty() {
+        println!("问题：");
+        for item in problems {
+            for finding in &item.findings {
+                println!(
+                    "  [{}] {}：{}",
+                    cert_level(finding.level),
+                    item.name,
+                    finding.message
+                );
+            }
+        }
+    }
+}
+
+/// 续期计划：没有订单时返回 false，由调用方决定是否提示配置入口。
+pub(crate) fn print_cert_plan(plan: &[gugu_core::cert::PlanItem]) -> bool {
+    if plan.is_empty() {
+        return false;
+    }
+    let due = plan.iter().filter(|item| item.due).count();
+    println!("续期计划（{due} 个到期）");
+    let mut table = new_table(vec!["订单", "域名", "剩余", "状态"]);
+    for item in plan {
+        table.add_row(vec![
+            Cell::new(&item.name),
+            Cell::new(item.domains.join(" ")),
+            Cell::new(match item.days_left {
+                Some(days) if days < 0 => format!("已过期 {} 天", -days),
+                Some(days) => format!("{days} 天"),
+                None => "-".to_string(),
+            }),
+            Cell::new(if item.due { "到期" } else { "未到期" }).fg(if item.due {
+                Color::Yellow
+            } else {
+                Color::Green
+            }),
+        ]);
+    }
+    println!("{table}");
+    for item in plan.iter().filter(|item| item.due) {
+        println!("  {}：{}", item.name, item.reason);
+    }
+    true
+}
+
+/// 续期结果：逐条成功或失败，随后是重载情况与补充说明。
+pub(crate) fn print_cert_renew(
+    outcomes: &[gugu_core::cert::Outcome],
+    reloads: &[(String, bool, String)],
+    note: &str,
+) {
+    if outcomes.is_empty() {
+        println!("没有需要续期的订单");
+    }
+    for outcome in outcomes {
+        if outcome.ok {
+            let days = outcome
+                .days_left
+                .map(|days| format!("，剩余 {days} 天"))
+                .unwrap_or_default();
+            println!("{}：{}{days}", outcome.name, outcome.message);
+        } else {
+            eprintln!("{}：{}", outcome.name, outcome.message);
+        }
+    }
+    for (instance, ok, message) in reloads {
+        if *ok {
+            println!("重载 {instance}：通过");
+        } else {
+            eprintln!("重载 {instance}：失败——{message}");
+        }
+    }
+    if !note.is_empty() {
+        println!("{note}");
+    }
+}
+
+fn cert_expiry(item: &gugu_core::cert::Inspection) -> String {
+    item.chains
+        .first()
+        .and_then(|chain| chain.leaf())
+        .map(|leaf| leaf.not_after.chars().take(10).collect())
+        .unwrap_or_else(|| "-".to_string())
+}
+
+fn cert_remaining(item: &gugu_core::cert::Inspection) -> String {
+    match item.seconds_left() {
+        Some(seconds) if seconds <= 0 => {
+            let days = item
+                .chains
+                .first()
+                .and_then(|chain| chain.leaf())
+                .map_or(0, |leaf| leaf.days_left);
+            format!("已过期 {} 天", -days)
+        }
+        Some(seconds) => format!("{} 天", seconds / 86_400),
+        None => "-".to_string(),
+    }
+}
+
+fn cert_verdict(item: &gugu_core::cert::Inspection) -> Cell {
+    if item.has(gugu_core::cert::Level::Error) {
+        Cell::new("不通过").fg(Color::Red)
+    } else if item.has(gugu_core::cert::Level::Warn) {
+        Cell::new("警告").fg(Color::Yellow)
+    } else {
+        Cell::new("通过").fg(Color::Green)
+    }
+}
+
+fn cert_level(level: gugu_core::cert::Level) -> &'static str {
+    match level {
+        gugu_core::cert::Level::Error => "错误",
+        gugu_core::cert::Level::Warn => "警告",
+        gugu_core::cert::Level::Info => "提示",
+    }
+}
+
 // ── 数据库 ─────────────────────────────────────────────
 
 /// 实例列表：一眼看清哪个在跑、监听什么、配置文件在哪。

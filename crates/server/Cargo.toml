@@ -34,6 +34,12 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 tower = { workspace = true, features = ["util"] }
 rcgen = { version = "0.14.7", default-features = false, features = ["pem", "ring"] }
 time = "0.3"
+# 集成测试里的假 agent 走 stdio 角色，与运行期的子进程角色共用同一份协议实现。
+agent-client-protocol = { workspace = true, features = ["stdio"] }
+
+[[test]]
+name = "agent_acp"
+harness = false
 # 无 tempfile：集成测试自带临时目录助手（见 tests/api.rs）
 
 [lints]

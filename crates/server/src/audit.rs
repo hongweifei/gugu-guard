@@ -310,6 +310,86 @@ pub const ACTION_ROUTES: &[ActionRoute] = &[
         code: "cert.renew",
         label: "签发与续期证书",
     },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("agent"), Seg::Lit("sessions")],
+        code: "agent.session.create",
+        label: "新建 agent 会话",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[
+            Seg::Lit("agent"),
+            Seg::Lit("sessions"),
+            Seg::Any,
+            Seg::Lit("prompt"),
+        ],
+        code: "agent.prompt",
+        label: "向 agent 发送提示",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[
+            Seg::Lit("agent"),
+            Seg::Lit("sessions"),
+            Seg::Any,
+            Seg::Lit("cancel"),
+        ],
+        code: "agent.cancel",
+        label: "取消 agent 本轮",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[
+            Seg::Lit("agent"),
+            Seg::Lit("sessions"),
+            Seg::Any,
+            Seg::Lit("close"),
+        ],
+        code: "agent.close",
+        label: "关闭 agent 会话",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[
+            Seg::Lit("agent"),
+            Seg::Lit("sessions"),
+            Seg::Any,
+            Seg::Lit("resume"),
+        ],
+        code: "agent.session.resume",
+        label: "续接 agent 会话",
+    },
+    ActionRoute {
+        method: "DELETE",
+        segments: &[Seg::Lit("agent"), Seg::Lit("sessions"), Seg::Any],
+        code: "agent.session.remove",
+        label: "删除 agent 会话",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("agent"), Seg::Lit("exec"), Seg::Lit("write")],
+        code: "agent.exec.write",
+        label: "远程写文件",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("agent"), Seg::Lit("exec"), Seg::Lit("terminal")],
+        code: "agent.exec.terminal",
+        label: "远程执行命令",
+    },
+    ActionRoute {
+        method: "POST",
+        segments: &[
+            Seg::Lit("agent"),
+            Seg::Lit("exec"),
+            Seg::Lit("terminal"),
+            Seg::Any,
+            Seg::Lit("kill"),
+        ],
+        code: "agent.exec.kill",
+        label: "远程结束命令",
+    },
 ];
 
 /// 界面下拉用的动作清单：按表中顺序去重，末尾补上兜底码。

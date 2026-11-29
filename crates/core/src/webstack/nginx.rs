@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::path_to_forward_slashes;
 
-use super::{Parse, Site};
+use super::{resolve_config_path, Parse, Site, SiteCert};
 
 /// 一次展开允许读入的文件数上限，防止通配符把整盘扫一遍。
 const MAX_FILES: usize = 512;
@@ -255,6 +255,8 @@ fn site_from(server: &Directive, root: &Path) -> Site {
     let mut static_root = None;
     let mut upstream = None;
     let mut ssl = false;
+    let mut cert_files: Vec<String> = Vec::new();
+    let mut key_files: Vec<String> = Vec::new();
 
     if let Some(block) = &server.block {
         for directive in block {
@@ -272,7 +274,17 @@ fn site_from(server: &Directive, root: &Path) -> Site {
                         static_root = directive.args.first().cloned();
                     }
                 }
-                "ssl_certificate" => ssl = true,
+                "ssl_certificate" => {
+                    ssl = true;
+                    if let Some(path) = directive.args.first() {
+                        cert_files.extend(resolve_config_path(path, root));
+                    }
+                }
+                "ssl_certificate_key" => {
+                    if let Some(path) = directive.args.first() {
+                        key_files.extend(resolve_config_path(path, root));
+                    }
+                }
                 "proxy_pass" => {
                     if upstream.is_none() {
                         upstream = directive.args.first().cloned();
@@ -293,12 +305,23 @@ fn site_from(server: &Directive, root: &Path) -> Site {
         }
     }
 
+    // nginx 按顺序配对：第 n 条 ssl_certificate 对应第 n 条 ssl_certificate_key。
+    let certs = cert_files
+        .into_iter()
+        .enumerate()
+        .map(|(index, cert)| SiteCert {
+            cert,
+            key: key_files.get(index).cloned(),
+        })
+        .collect();
+
     Site {
         names,
         listen,
         root: static_root,
         upstream,
         ssl,
+        certs,
         file: display_path(&server.file, root),
         line: server.line,
     }

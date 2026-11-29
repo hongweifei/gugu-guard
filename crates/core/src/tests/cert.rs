@@ -6,7 +6,8 @@ use chrono::{DateTime, TimeZone, Utc};
 use rcgen::{CertificateParams, KeyPair};
 
 use super::support;
-use crate::cert::{self, covers, inspect, Level, Origin, Target};
+use crate::cert::{self, collect, covers, inspect, CertConfig, CertEntry, Level, Origin, Target};
+use crate::webstack::{InstanceConfig, WebStack, WebStackConfig};
 
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 11, 29, 0, 0, 0)
@@ -235,4 +236,114 @@ fn 站点侧读取只取叶证书字段() {
 
     assert_eq!(leaf.san, vec!["example.test".to_string()]);
     assert!(leaf.seconds_left > 0);
+}
+
+/// 造一个只用于解析的 Web 服务器实例：二进制给空文件，够 `is_file` 通过即可。
+fn stack(dir: &Path, conf: &str) -> WebStack {
+    let binary = write(dir, "nginx", "");
+    let config = write(dir, "nginx.conf", conf);
+    WebStack::new(&WebStackConfig {
+        write: false,
+        instances: vec![InstanceConfig {
+            name: "edge".to_string(),
+            kind: Some("nginx".to_string()),
+            binary: Some(binary),
+            config: Some(config),
+            admin: None,
+        }],
+    })
+}
+
+#[test]
+fn 站点里的证书路径被补成绝对路径() {
+    let dir = support::tempdir();
+    let stack = stack(
+        dir.path(),
+        "events {}\nhttp {\n  server {\n    listen 443 ssl;\n    server_name a.test;\n    ssl_certificate certs/a.pem;\n    ssl_certificate_key certs/a.key;\n  }\n}\n",
+    );
+
+    let sources = collect(&stack, &CertConfig::default());
+
+    assert_eq!(sources.targets.len(), 1);
+    let target = &sources.targets[0];
+    assert_eq!(target.name, "a.test");
+    assert_eq!(target.source, Origin::Scan);
+    assert_eq!(target.cert, dir.path().join("certs").join("a.pem"));
+    assert_eq!(
+        target.key.as_ref(),
+        Some(&dir.path().join("certs").join("a.key"))
+    );
+    assert_eq!(target.hosts, vec!["a.test".to_string()]);
+    assert!(target.origin.contains("edge"), "{}", target.origin);
+}
+
+#[test]
+fn 同一证书被两个站点引用时合成一条() {
+    let dir = support::tempdir();
+    let stack = stack(
+        dir.path(),
+        "events {}\nhttp {\n  server {\n    listen 443 ssl;\n    server_name a.test;\n    ssl_certificate shared.pem;\n  }\n  server {\n    listen 443 ssl;\n    server_name b.test;\n    ssl_certificate shared.pem;\n  }\n}\n",
+    );
+
+    let sources = collect(&stack, &CertConfig::default());
+
+    assert_eq!(sources.targets.len(), 1);
+    assert_eq!(
+        sources.targets[0].hosts,
+        vec!["a.test".to_string(), "b.test".to_string()]
+    );
+}
+
+#[test]
+fn 配置登记的证书进入同一份清单() {
+    let dir = support::tempdir();
+    let stack = stack(dir.path(), "events {}\nhttp {}\n");
+    let settings = CertConfig {
+        warn_days: 15,
+        entries: vec![CertEntry {
+            name: "manual.test".to_string(),
+            cert: dir.path().join("manual.pem"),
+            key: Some(dir.path().join("manual.key")),
+            hosts: vec!["manual.test".to_string()],
+        }],
+    };
+
+    let sources = collect(&stack, &settings);
+
+    assert_eq!(sources.targets.len(), 1);
+    assert_eq!(sources.targets[0].source, Origin::Config);
+    assert!(sources.targets[0].origin.contains("daemon.certs.entries"));
+}
+
+#[test]
+fn 配置段拒绝越界阈值与重复名称() {
+    let dir = support::tempdir();
+    let bad_days = CertConfig {
+        warn_days: 0,
+        entries: Vec::new(),
+    };
+    assert!(bad_days.validate().is_err());
+
+    let entry = CertEntry {
+        name: "same".to_string(),
+        cert: dir.path().join("a.pem"),
+        key: None,
+        hosts: Vec::new(),
+    };
+    let duplicated = CertConfig {
+        warn_days: 30,
+        entries: vec![entry.clone(), entry],
+    };
+    assert!(duplicated.validate().is_err());
+
+    let empty_cert = CertConfig {
+        warn_days: 30,
+        entries: vec![CertEntry {
+            name: "empty".to_string(),
+            cert: PathBuf::new(),
+            key: None,
+            hosts: Vec::new(),
+        }],
+    };
+    assert!(empty_cert.validate().is_err());
 }

@@ -130,9 +130,35 @@ pub struct Site {
     pub root: Option<String>,
     pub upstream: Option<String>,
     pub ssl: bool,
+    /// 站点点名的证书与私钥，路径已按配置所在目录补全。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub certs: Vec<SiteCert>,
     /// 来源文件：相对配置根（主配置所在目录），越界时用绝对路径。
     pub file: String,
     pub line: usize,
+}
+
+/// 站点直接引用的证书文件；私钥可能写在另一行，也可能交由全局配置。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SiteCert {
+    pub cert: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// 把配置里写的路径补成绝对路径：跳过多带变量的写法，相对路径以配置目录为基准。
+fn resolve_config_path(value: &str, root: &Path) -> Option<String> {
+    let value = value.trim().trim_matches(['"', '\'']);
+    if value.is_empty() || value.contains('$') {
+        return None;
+    }
+    let path = Path::new(value);
+    let full = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    };
+    Some(config::path_to_forward_slashes(&full))
 }
 
 /// 一次解析的结果：站点加告警（include 缺失之类不致命的问题）。

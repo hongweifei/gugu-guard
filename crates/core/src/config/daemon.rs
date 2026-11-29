@@ -46,6 +46,9 @@ pub struct DaemonConfig {
     /// 纳管的数据库实例：巡检、查询、备份与配置。
     #[serde(default)]
     pub dbstack: crate::dbstack::DbStackConfig,
+    /// 证书巡检与签发：扫描 Web 服务配置里的证书，也可显式登记。
+    #[serde(default)]
+    pub certs: crate::cert::CertConfig,
     /// 自更新：来源、频率与自动安装策略。
     #[serde(default)]
     pub update: UpdateConfig,

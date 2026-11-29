@@ -181,6 +181,47 @@ pub(crate) fn run(config_path: &Path) -> Result<()> {
         }
     }
 
+    match config.daemon.certs.validate() {
+        Ok(()) => {
+            let certs = &config.daemon.certs;
+            println!(
+                "  证书: 临期阈值 {} 天；显式登记 {} 张{}",
+                certs.warn_days,
+                certs.entries.len(),
+                if certs.entries.is_empty() {
+                    "（Web 服务配置里引用的证书自动纳入巡检）"
+                } else {
+                    ""
+                }
+            );
+            for entry in &certs.entries {
+                let cert = gugu_core::config::resolve_relative_path(&entry.cert, &config_dir);
+                let key = entry
+                    .key
+                    .as_ref()
+                    .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+                let missing: Vec<String> =
+                    std::iter::once((cert.is_file(), cert.display().to_string()))
+                        .chain(
+                            key.iter()
+                                .map(|path| (path.is_file(), path.display().to_string())),
+                        )
+                        .filter(|(exists, _)| !exists)
+                        .map(|(_, shown)| shown)
+                        .collect();
+                if missing.is_empty() {
+                    println!("  ✓ 证书 {}  {}", entry.name, cert.display());
+                } else {
+                    println!("  ! 证书 {}  找不到 {}", entry.name, missing.join("、"));
+                }
+            }
+        }
+        Err(e) => {
+            println!("  ✗ 证书配置: {e}");
+            problems += 1;
+        }
+    }
+
     if problems == 0 {
         if config.unknown_keys.is_empty() {
             println!("结果: 配置有效");

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::config::path_to_forward_slashes;
 
-use super::{Parse, Site};
+use super::{resolve_config_path, Parse, Site, SiteCert};
 
 /// 解析 Caddyfile。
 ///
@@ -81,7 +81,7 @@ pub fn parse(path: &Path) -> Result<Parse, String> {
                 }
                 other if depth == 1 => {
                     if let Some(site) = current.as_mut() {
-                        apply_directive(site, other);
+                        apply_directive(site, other, &root);
                     }
                 }
                 _ => {}
@@ -129,6 +129,7 @@ fn site_from_address(address: &str, config: &Path, root: &Path, line: usize) -> 
         root: None,
         upstream: None,
         ssl,
+        certs: Vec::new(),
         file: match config.strip_prefix(root) {
             Ok(relative) => path_to_forward_slashes(relative),
             Err(_) => path_to_forward_slashes(config),
@@ -163,7 +164,7 @@ fn split_address(value: &str) -> (Option<String>, Option<u16>, bool) {
 }
 
 /// 块内只取能落进统一模型的指令。
-fn apply_directive(site: &mut Site, line: &str) {
+fn apply_directive(site: &mut Site, line: &str, root: &Path) {
     let words: Vec<&str> = line.split_whitespace().collect();
     let Some(name) = words.first().copied() else {
         return;
@@ -184,9 +185,28 @@ fn apply_directive(site: &mut Site, line: &str) {
                 }
             }
         }
-        "tls" => site.ssl = true,
+        "tls" => {
+            site.ssl = true;
+            if let Some(found) = tls_files(&words[1..], root) {
+                site.certs.push(found);
+            }
+        }
         _ => {}
     }
+}
+
+/// `tls <cert> <key>` 是文件形式；`tls internal`、`tls <邮箱>` 与块形式由 Caddy 自行管理证书。
+fn tls_files(args: &[&str], root: &Path) -> Option<SiteCert> {
+    let first = args.first().copied()?;
+    if first.starts_with('{') || first == "internal" || first.contains('@') || first.contains("{$")
+    {
+        return None;
+    }
+    let cert = resolve_config_path(first, root)?;
+    let key = args
+        .get(1)
+        .and_then(|value| resolve_config_path(value, root));
+    Some(SiteCert { cert, key })
 }
 
 /// 去掉行尾注释：`#` 只有在行首或前面是空白时才算注释（`#` 可以出现在路径里）。

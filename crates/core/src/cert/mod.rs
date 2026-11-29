@@ -8,11 +8,15 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+mod config;
 mod key;
 mod parse;
+mod source;
 mod verdict;
 
+pub use config::{CertConfig, CertEntry, DEFAULT_WARN_DAYS};
 pub use parse::parse_chain;
+pub use source::{collect, Sources};
 
 /// 证书里对外展示的字段，时间统一是 UTC 秒精度的 RFC3339。
 #[derive(Debug, Clone, Serialize, Deserialize)]

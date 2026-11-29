@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gugu_core::audit::AuditStore;
+use gugu_core::cert::CertConfig;
 use gugu_core::config::NodeConfig;
 use gugu_core::dbstack::{DbStack, DbStackConfig};
 use gugu_core::fs::Scope;
@@ -13,6 +14,23 @@ use tokio::sync::mpsc;
 use crate::metrics::Metrics;
 use crate::nodes::NodeRegistry;
 use crate::uploads::Uploads;
+
+/// 证书巡检与签发的运行期配置：阈值、登记项、ACME 与账户状态目录。
+#[derive(Clone)]
+pub struct CertRuntime {
+    pub settings: CertConfig,
+    /// 账户凭据的落盘目录，已按配置目录解析成绝对路径。
+    pub state_dir: PathBuf,
+}
+
+impl CertRuntime {
+    fn empty() -> Self {
+        Self {
+            settings: CertConfig::default(),
+            state_dir: PathBuf::from("certs").join("acme"),
+        }
+    }
+}
 
 /// Web 服务的全部运行时状态：启动参数在这里一次成型，处理函数只读。
 #[derive(Clone)]
@@ -41,6 +59,8 @@ pub struct AppState {
     pub webstack: Arc<WebStack>,
     /// 纳管的数据库实例：巡检、查询、备份与配置。
     pub dbstack: Arc<DbStack>,
+    /// 证书巡检与 ACME 续期。
+    pub certs: Arc<CertRuntime>,
 }
 
 impl AppState {
@@ -61,6 +81,7 @@ impl AppState {
             updates: None,
             webstack: Arc::new(WebStack::new(&WebStackConfig::default())),
             dbstack: Arc::new(DbStack::new(&DbStackConfig::default())),
+            certs: Arc::new(CertRuntime::empty()),
         }
     }
 
@@ -156,6 +177,16 @@ impl AppState {
     #[must_use]
     pub fn with_dbstack(mut self, settings: &DbStackConfig) -> Self {
         self.dbstack = Arc::new(DbStack::new(settings));
+        self
+    }
+
+    /// 注入证书配置与账户状态目录。写权限仍由 `daemon.webstack.write` 决定。
+    #[must_use]
+    pub fn with_certs(mut self, settings: CertConfig, state_dir: PathBuf) -> Self {
+        self.certs = Arc::new(CertRuntime {
+            settings,
+            state_dir,
+        });
         self
     }
 }

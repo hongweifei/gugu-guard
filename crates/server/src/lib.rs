@@ -69,6 +69,7 @@ pub async fn run_server(
     }
 
     let poller_target = std::sync::Arc::clone(&state.nodes);
+    let auto_state = state.clone();
 
     let cors_layer = if state.cors_origins.is_empty() {
         CorsLayer::permissive()
@@ -111,6 +112,7 @@ pub async fn run_server(
     // 探测任务在端口绑定成功之后才起：绑定失败会直接返回，不留一个游离任务。
     // 没有从节点时任务立即结束。
     let poller = poller_target.spawn_poller();
+    let cert_auto = api::spawn_cert_auto(auto_state);
 
     let served = axum::serve(
         listener,
@@ -121,6 +123,7 @@ pub async fn run_server(
     })
     .await;
     poller.abort();
+    cert_auto.abort();
     served?;
 
     Ok(())

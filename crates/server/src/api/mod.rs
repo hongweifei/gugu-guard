@@ -4,6 +4,7 @@
 
 mod audit;
 mod auth;
+mod cert;
 mod daemon;
 mod dbstack;
 mod error;
@@ -25,6 +26,7 @@ use axum::{
 use crate::state::AppState;
 
 pub use auth::auth_middleware;
+pub(crate) use cert::spawn_auto as spawn_cert_auto;
 pub(crate) use error::{failure, finish};
 
 // ── 路由注册 ──────────────────────────────────────────────
@@ -97,4 +99,5 @@ pub fn routes() -> Router<AppState> {
         .merge(update::routes())
         .merge(webstack::routes())
         .merge(dbstack::routes())
+        .merge(cert::routes())
 }

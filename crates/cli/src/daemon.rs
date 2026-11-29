@@ -385,6 +385,46 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
             }
         );
     }
+    // 证书路径与 webstack 同一套基准：相对路径相对配置文件所在目录。
+    // ACME 账户凭据缺省落在配置目录下的 certs/acme，运维不用猜工作目录在哪。
+    let mut certs = config.daemon.certs.clone();
+    for entry in &mut certs.entries {
+        entry.cert = gugu_core::config::resolve_relative_path(&entry.cert, &config_dir);
+        entry.key = entry
+            .key
+            .as_ref()
+            .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+    }
+    let acme = &mut certs.acme;
+    acme.webroot = acme
+        .webroot
+        .as_ref()
+        .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+    for order in &mut acme.orders {
+        order.cert = gugu_core::config::resolve_relative_path(&order.cert, &config_dir);
+        order.key = gugu_core::config::resolve_relative_path(&order.key, &config_dir);
+        order.webroot = order
+            .webroot
+            .as_ref()
+            .map(|path| gugu_core::config::resolve_relative_path(path, &config_dir));
+    }
+    let cert_state_dir = match acme.state_dir.as_ref() {
+        Some(path) => gugu_core::config::resolve_relative_path(path, &config_dir),
+        None => config_dir.join("certs").join("acme"),
+    };
+    acme.state_dir = Some(cert_state_dir.clone());
+    if !certs.entries.is_empty() || !certs.acme.orders.is_empty() {
+        tracing::info!(
+            "证书纳管: 登记 {} 张、ACME 订单 {} 个（{}）",
+            certs.entries.len(),
+            certs.acme.orders.len(),
+            if certs.acme.enabled {
+                "自动续期已启用"
+            } else {
+                "自动续期未启用"
+            }
+        );
+    }
     // 自更新服务与守护进程共用停止通道：安装完成后由它请求优雅停止，替身进程接管替换。
     let updates = std::sync::Arc::new(gugu_core::update::UpdateService::new(
         config.daemon.update.clone(),
@@ -405,6 +445,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .with_terminal(config.daemon.web.terminal, Some(config_dir))
         .with_fs(fs_roots, config.daemon.web.fs_write)
         .with_webstack(&webstack)
+        .with_certs(certs, cert_state_dir)
         .with_dbstack(&dbstack)
         .with_nodes(&config.nodes, config.local_node_name())
         .map_err(anyhow::Error::msg)?

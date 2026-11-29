@@ -304,6 +304,12 @@ pub const ACTION_ROUTES: &[ActionRoute] = &[
         code: "db.backup.delete",
         label: "删除数据库备份",
     },
+    ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("certs"), Seg::Lit("renew")],
+        code: "cert.renew",
+        label: "签发与续期证书",
+    },
 ];
 
 /// 界面下拉用的动作清单：按表中顺序去重，末尾补上兜底码。

@@ -31,6 +31,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }
+rcgen = { version = "0.14.7", default-features = false, features = ["pem", "ring"] }
+time = "0.3"
 # 无 tempfile：集成测试自带临时目录助手（见 tests/api.rs）
 
 [lints]

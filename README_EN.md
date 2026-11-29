@@ -345,7 +345,7 @@ cgroup v2 hard limits on Linux and Job Object limits on Windows (see
 | GET | `/api/v1/webstack/{name}/config?path=...` | Read a config file (main config by default, confined to the config directory) |
 | PUT | `/api/v1/webstack/{name}/config` | Write a config `{content, path?}`: back up, validate, roll back on failure (422) |
 | GET | `/api/v1/certs` | Certificate inspection: per-certificate findings, totals, renewal plan and collection warnings |
-| POST | `/api/v1/certs/renew` | Issue or renew ACME orders `{name?}`: a name forces it, otherwise only due orders run |
+| POST | `/api/v1/certs/renew` | Issue or renew ACME orders `{name?}`: a name forces it, otherwise only due orders run; any failed order answers 422 with the per-order results |
 | GET | `/api/v1/dbstack` | Managed database instances, whether writes are enabled, and config problems |
 | GET | `/api/v1/dbstack/{name}` | Instance detail: engine, version, state, ports, connections, settings and findings |
 | POST | `/api/v1/dbstack/{name}/check` | Re-inspect config and data files, returning findings and elapsed time |

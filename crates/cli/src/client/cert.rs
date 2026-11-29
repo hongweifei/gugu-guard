@@ -3,11 +3,11 @@
 //! 巡检与签发都走服务端：证书路径的解析基准是守护进程的配置目录，
 //! CLI 不自己推断文件位置，也不自己连 ACME 目录。
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use gugu_core::cert::{Inspection, Outcome, PlanItem};
 use serde::Deserialize;
 
-use super::{get_json, post_json_body, ApiHelper};
+use super::{get_json, ApiHelper};
 use crate::CertAction;
 
 /// 巡检响应，形状与 `GET /api/v1/certs` 对齐。
@@ -29,6 +29,9 @@ struct RenewReport {
     reloads: Vec<Reload>,
     #[serde(default)]
     note: String,
+    /// 有订单失败时服务端返回 422，并把摘要放在这里。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 #[derive(Debug, Deserialize, serde::Serialize)]
@@ -67,7 +70,22 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &CertAction) -> Result
                 Some(name) => serde_json::json!({ "name": name }),
                 None => serde_json::json!({}),
             };
-            let report: RenewReport = post_json_body(api, "/api/v1/certs/renew", &body).await?;
+            let resp = api
+                .post("/api/v1/certs/renew")
+                .json(&body)
+                .send()
+                .await
+                .context("无法连接到守护进程")?;
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            // 订单失败时服务端给 422，正文仍带逐条结果，所以先解析再看状态。
+            let report: RenewReport = match serde_json::from_str(&text) {
+                Ok(report) => report,
+                Err(_) if !status.is_success() => {
+                    anyhow::bail!("请求失败 ({status}): {}", text.trim())
+                }
+                Err(error) => return Err(error).context("解析签发结果失败"),
+            };
             if *json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -78,8 +96,8 @@ pub(super) async fn dispatch(api: &ApiHelper<'_>, action: &CertAction) -> Result
                     .collect();
                 super::output::print_cert_renew(&report.outcomes, &reloads, &report.note);
             }
-            if report.outcomes.iter().any(|outcome| !outcome.ok) {
-                anyhow::bail!("有订单没有签发成功，详见上面的原因");
+            if let Some(error) = report.error {
+                anyhow::bail!("{error}");
             }
         }
     }

@@ -345,7 +345,7 @@ gugu add frontend -x "bun run dev" \
 | GET | `/api/v1/webstack/{name}/config?path=...` | 读配置文件（缺省主配置，路径限制在配置目录内） |
 | PUT | `/api/v1/webstack/{name}/config` | 写配置文件 `{content, path?}`：备份 → 校验 → 失败回滚，校验不过返回 422 |
 | GET | `/api/v1/certs` | 证书巡检汇总：逐张结论、统计、续期计划与采集告警 |
-| POST | `/api/v1/certs/renew` | 签发或续期 ACME 订单 `{name?}`：指定订单强制签发，缺省只续已到期的 |
+| POST | `/api/v1/certs/renew` | 签发或续期 ACME 订单 `{name?}`：指定订单强制签发，缺省只续已到期的；任一订单失败返回 422，正文带逐条结果 |
 | GET | `/api/v1/dbstack` | 纳管的数据库实例、是否可写与配置项问题 |
 | GET | `/api/v1/dbstack/{name}` | 实例详情：引擎、版本、状态、端口、连接数、关键参数与巡检结论 |
 | POST | `/api/v1/dbstack/{name}/check` | 重新巡检配置与库文件，返回结论与耗时 |

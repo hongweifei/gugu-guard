@@ -225,3 +225,39 @@ async fn 续期计划把未签发订单列为到期() {
         .unwrap()
         .contains("还没有签发"));
 }
+
+#[tokio::test]
+async fn 签发失败返回失败状态并带逐条结果() {
+    let dir = tempdir();
+    // webroot 指向不存在的目录：签发在联网之前就失败，测试不碰外网。
+    let certs = CertConfig {
+        acme: AcmeConfig {
+            enabled: false,
+            orders: vec![AcmeOrder {
+                name: "broken".to_string(),
+                domains: vec!["broken.test".to_string()],
+                cert: dir.path().join("live").join("cert.pem"),
+                key: dir.path().join("live").join("key.pem"),
+                webroot: Some(dir.path().join("missing-webroot")),
+            }],
+            ..AcmeConfig::default()
+        },
+        ..CertConfig::default()
+    };
+    let app = build_app(dir.path(), empty_stack(), certs);
+
+    let (status, body) = call(
+        app,
+        "POST",
+        "/api/v1/certs/renew",
+        Some(serde_json::json!({ "name": "broken" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["outcomes"][0]["name"], "broken");
+    assert_eq!(body["outcomes"][0]["ok"], false);
+    let error = body["error"].as_str().expect("失败摘要");
+    assert!(error.contains("broken"), "{error}");
+    assert!(error.contains("webroot"), "{error}");
+}

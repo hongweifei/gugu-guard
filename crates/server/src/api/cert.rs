@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -64,6 +65,9 @@ struct RenewReport {
     reloads: Vec<ReloadNote>,
     /// 给调用方的补充说明：为什么没有重载，或重载后仍然失败。
     note: String,
+    /// 有订单失败时的摘要；全成功时为 None。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 async fn list_certs(State(state): State<AppState>) -> Response {
@@ -152,12 +156,31 @@ async fn renew_certs(State(state): State<AppState>, Json(body): Json<RenewBody>)
         }
     }
 
-    Json(RenewReport {
-        outcomes,
-        reloads,
-        note,
-    })
-    .into_response()
+    // 有订单失败就给失败状态码：审计据此记下结果，调用方也能按退出码判断。
+    let failed: Vec<&Outcome> = outcomes.iter().filter(|item| !item.ok).collect();
+    let error = (!failed.is_empty()).then(|| {
+        failed
+            .iter()
+            .map(|item| format!("{}：{}", item.name, item.message))
+            .collect::<Vec<_>>()
+            .join("；")
+    });
+    let status = if error.is_some() {
+        StatusCode::UNPROCESSABLE_ENTITY
+    } else {
+        StatusCode::OK
+    };
+
+    (
+        status,
+        Json(RenewReport {
+            outcomes,
+            reloads,
+            note,
+            error,
+        }),
+    )
+        .into_response()
 }
 
 /// 逐个重载已登记的实例；写开关关闭时不做任何事。

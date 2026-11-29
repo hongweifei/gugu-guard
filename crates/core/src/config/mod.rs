@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use toml_edit::DocumentMut;
 
+mod agent;
 mod daemon;
 mod node;
 mod paths;
@@ -20,6 +21,7 @@ mod unknown;
 mod update;
 mod write;
 
+pub use agent::{AgentConfig, AgentEntry, AgentPolicy};
 pub use daemon::{DaemonConfig, WebConfig, WebhookFormat};
 pub use node::{duplicate_node_names, validate_nodes, NodeConfig};
 pub use paths::{

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gugu_core::audit::AuditStore;
 use gugu_core::cert::CertConfig;
-use gugu_core::config::NodeConfig;
+use gugu_core::config::{AgentConfig, NodeConfig};
 use gugu_core::dbstack::{DbStack, DbStackConfig};
 use gugu_core::fs::Scope;
 use gugu_core::manager::SharedManager;
@@ -11,6 +11,7 @@ use gugu_core::update::UpdateService;
 use gugu_core::webstack::{WebStack, WebStackConfig};
 use tokio::sync::mpsc;
 
+use crate::agent::{AgentRuntime, TerminalTable};
 use crate::metrics::Metrics;
 use crate::nodes::NodeRegistry;
 use crate::uploads::Uploads;
@@ -61,11 +62,16 @@ pub struct AppState {
     pub dbstack: Arc<DbStack>,
     /// 证书巡检与 ACME 续期。
     pub certs: Arc<CertRuntime>,
+    /// 基于 ACP 的外部 agent：会话表、权限与连接驱动。
+    pub agent: Arc<AgentRuntime>,
+    /// agent 在节点上执行命令时的终端表；从节点端点也用它。
+    pub agent_terminals: Arc<TerminalTable>,
 }
 
 impl AppState {
     /// 最小可用状态：只有本机节点表、内存审计、无认证、无跨域限制。
     pub fn new(manager: SharedManager) -> Self {
+        let agent_terminals = Arc::new(TerminalTable::new(AgentConfig::default().output_limit));
         Self {
             manager,
             metrics: Arc::new(Metrics::new()),
@@ -82,6 +88,14 @@ impl AppState {
             webstack: Arc::new(WebStack::new(&WebStackConfig::default())),
             dbstack: Arc::new(DbStack::new(&DbStackConfig::default())),
             certs: Arc::new(CertRuntime::empty()),
+            agent: Arc::new(AgentRuntime::new(
+                AgentConfig::default(),
+                Scope::default(),
+                Arc::clone(&agent_terminals),
+                Arc::new(AuditStore::disabled()),
+                Arc::new(NodeRegistry::local_only()),
+            )),
+            agent_terminals,
         }
     }
 
@@ -187,6 +201,23 @@ impl AppState {
             settings,
             state_dir,
         });
+        self
+    }
+
+    /// 注入 agent 配置与会话目录。
+    ///
+    /// 文件作用域、审计与节点表从当前状态取，因此要在 [`AppState::with_fs`]、
+    /// [`AppState::with_audit`]、[`AppState::with_nodes`] 之后调用。
+    #[must_use]
+    pub fn with_agent(mut self, settings: AgentConfig) -> Self {
+        self.agent_terminals = Arc::new(TerminalTable::new(settings.output_limit));
+        self.agent = Arc::new(AgentRuntime::new(
+            settings,
+            self.fs.clone(),
+            Arc::clone(&self.agent_terminals),
+            Arc::clone(&self.audit),
+            Arc::clone(&self.nodes),
+        ));
         self
     }
 }

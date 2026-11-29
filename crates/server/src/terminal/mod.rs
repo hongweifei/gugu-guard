@@ -9,7 +9,8 @@
 //! 分工：本文件只放路由、常量与会话名额；会话循环在 [`session`]，PTY 与 shell
 //! 探测在 [`pty`]，同源校验在 [`origin`]，启动门槛在 [`crate::exposure`]。
 
-mod origin;
+pub(crate) mod origin;
+pub(crate) use origin::origin_allowed;
 mod pty;
 mod session;
 

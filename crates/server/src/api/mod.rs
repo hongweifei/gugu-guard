@@ -2,6 +2,7 @@
 //! 类型集中在 [`types`]，认证在 [`auth`]，错误出口在 [`error`]；
 //! 对外仅暴露 [`routes`] 与 [`auth_middleware`]。
 
+mod agent;
 mod audit;
 mod auth;
 mod cert;
@@ -100,4 +101,5 @@ pub fn routes() -> Router<AppState> {
         .merge(webstack::routes())
         .merge(dbstack::routes())
         .merge(cert::routes())
+        .merge(agent::routes())
 }

@@ -16,6 +16,8 @@ pub enum Surface {
     WebstackWrite,
     /// 数据库写权限：改配置、执行写语句、恢复与删除备份。
     DbstackWrite,
+    /// 外部 agent 在节点上执行命令。
+    AgentTerminal,
 }
 
 impl Surface {
@@ -26,6 +28,7 @@ impl Surface {
             Surface::FsWrite => "daemon.web.fs_write",
             Surface::WebstackWrite => "daemon.webstack.write",
             Surface::DbstackWrite => "daemon.dbstack.write",
+            Surface::AgentTerminal => "daemon.agent.enabled",
         }
     }
 
@@ -39,6 +42,9 @@ impl Surface {
             }
             Surface::DbstackWrite => {
                 "写权限等于让能访问面板的人执行写语句、用备份覆盖数据库并修改数据库配置"
+            }
+            Surface::AgentTerminal => {
+                "agent 会在节点上执行命令并改写文件，模型与提示词来自外部 agent 进程"
             }
         }
     }
@@ -106,6 +112,7 @@ mod tests {
             (Surface::FsWrite, "daemon.web.fs_write"),
             (Surface::WebstackWrite, "daemon.webstack.write"),
             (Surface::DbstackWrite, "daemon.dbstack.write"),
+            (Surface::AgentTerminal, "daemon.agent.enabled"),
         ];
         for (surface, switch) in cases {
             let error = check(ip("0.0.0.0"), None, true, surface).expect_err("应拒绝");

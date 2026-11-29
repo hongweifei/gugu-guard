@@ -244,6 +244,10 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         (config.daemon.web.fs_write, Surface::FsWrite),
         (config.daemon.webstack.write, Surface::WebstackWrite),
         (config.daemon.dbstack.write, Surface::DbstackWrite),
+        (
+            config.daemon.agent.enabled && config.daemon.agent.terminal,
+            Surface::AgentTerminal,
+        ),
     ] {
         gugu_server::exposure::check(addr.ip(), api_key.as_deref(), enabled, surface)
             .map_err(anyhow::Error::msg)?;
@@ -252,6 +256,14 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
     config.daemon.web.validate()?;
     // 更新来源写错时在启动阶段就说清楚，而不是等用户点「检查更新」才报错。
     config.daemon.update.validate()?;
+    // agent 配置写错（重名、缺命令、空档位）同样在启动阶段失败。
+    let agent_problems = config.daemon.agent.problems();
+    if !agent_problems.is_empty() {
+        return Err(anyhow::anyhow!(
+            "agent 配置有误:\n  - {}",
+            agent_problems.join("\n  - ")
+        ));
+    }
 
     // 节点表同理：代理会拿配置里的 Key 去操作从节点，地址或 Key 配错就明确失败。
     let node_problems = config.node_problems();
@@ -438,6 +450,35 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
             config.daemon.update.check_hours
         );
     }
+    // agent 的会话目录与各定义的默认工作目录按配置目录解析；外部 agent 自身的工作目录
+    // 在创建会话时还要再校验一次，这里只做路径归一。
+    let mut agent_settings = config.daemon.agent.clone();
+    agent_settings.state_dir = Some(match agent_settings.state_dir.as_ref() {
+        Some(path) => gugu_core::config::resolve_relative_path(path, &config_dir),
+        None => config_dir.join("agent"),
+    });
+    for entry in &mut agent_settings.agents {
+        if let Some(cwd) = entry.cwd.as_ref() {
+            entry.cwd = Some(gugu_core::config::resolve_relative_path(cwd, &config_dir));
+        }
+    }
+    if agent_settings.enabled {
+        tracing::info!(
+            "外部 agent 已启用: {} 个定义，允许档位 {}，命令执行{}",
+            agent_settings.agents.len(),
+            agent_settings
+                .allow
+                .iter()
+                .map(|policy| policy.as_str())
+                .collect::<Vec<_>>()
+                .join("、"),
+            if agent_settings.terminal {
+                "开启"
+            } else {
+                "关闭"
+            }
+        );
+    }
     let state = gugu_server::state::AppState::new(shared.clone())
         .with_api_key(api_key)
         .with_cors_origins(config.daemon.web.cors_origins.clone())
@@ -449,6 +490,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .with_dbstack(&dbstack)
         .with_nodes(&config.nodes, config.local_node_name())
         .map_err(anyhow::Error::msg)?
+        .with_agent(agent_settings)
         .with_shutdown(Some(api_shutdown_tx))
         .with_updates(Some(updates.clone()));
     let server_handle = tokio::spawn(async move {

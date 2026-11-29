@@ -75,7 +75,7 @@ struct NodeStatus {
 /// 一台从节点：持有一份规范化后的配置，地址去掉末尾斜杠后单独缓存。
 /// Key 只在这里与探测/代理请求里出现。
 #[derive(Debug, Clone)]
-pub(crate) struct UpstreamNode {
+pub struct UpstreamNode {
     config: NodeConfig,
     base: String,
 }

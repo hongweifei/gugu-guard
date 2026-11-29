@@ -3,6 +3,7 @@
 //! 入口只做装配：端口绑定在 [`bind`]，启动门槛在 [`exposure`]，
 //! 业务按资源分布在 [`api`]、[`terminal`]、[`nodes`]、[`ws`] 等模块。
 
+pub mod agent;
 pub mod api;
 pub mod assets;
 pub mod audit;
@@ -42,6 +43,10 @@ pub async fn run_server(
         (state.fs.writable(), Surface::FsWrite),
         (state.webstack.write(), Surface::WebstackWrite),
         (state.dbstack.write(), Surface::DbstackWrite),
+        (
+            state.agent.enabled() && state.agent.settings().terminal,
+            Surface::AgentTerminal,
+        ),
     ] {
         exposure::check(addr.ip(), api_key, enabled, surface).map_err(anyhow::Error::msg)?;
     }

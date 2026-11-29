@@ -8,7 +8,7 @@ use axum::http::HeaderMap;
 use gugu_core::net::{authority_host, host_is_loopback};
 
 /// 没有 `Origin` 的客户端（CLI、脚本）不受同源限制，但仍受 API Key 认证约束。
-pub(super) fn origin_allowed(headers: &HeaderMap, has_key: bool) -> bool {
+pub(crate) fn origin_allowed(headers: &HeaderMap, has_key: bool) -> bool {
     let Some(origin) = headers.get("origin").and_then(|value| value.to_str().ok()) else {
         return true;
     };

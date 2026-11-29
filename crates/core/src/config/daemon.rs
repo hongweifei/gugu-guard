@@ -49,6 +49,9 @@ pub struct DaemonConfig {
     /// 证书巡检与签发：扫描 Web 服务配置里的证书，也可显式登记。
     #[serde(default)]
     pub certs: crate::cert::CertConfig,
+    /// 基于 ACP 的外部 agent：会话、权限档位与子进程定义。
+    #[serde(default)]
+    pub agent: crate::config::AgentConfig,
     /// 自更新：来源、频率与自动安装策略。
     #[serde(default)]
     pub update: UpdateConfig,

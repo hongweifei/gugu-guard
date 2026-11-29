@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+### ACP agent 会话
+
+- **客户端形态** — 守护进程按 [Agent Client Protocol](https://agentclientprotocol.com/) 扮演客户端，把 Claude Code、Gemini CLI、Codex 等外部 agent 的 ACP 适配器作为子进程拉起；模型与提示词留在外部程序里，守护进程负责会话、权限与审计。依赖 `agent-client-protocol 5.6.1`，因此 `rust-version` 由 1.87 提到 1.88
+- **权限三档** — `read-only` 只放行 Read / Search / Think / Fetch / SwitchMode；`workspace` 对 Edit / Delete / Move / Execute 与未知工具要求 `locations` 非空且全部落在会话工作目录内，无法证明作用范围就拒绝；`full` 放行，实际范围仍受节点 `fs_roots` 与 `fs_write` 约束。裁决在客户端完成：不声明 `fs/write_text_file` 与 `terminal` 能力时 agent 无从使用；`session/request_permission` 按选项类别挑（AllowOnce 优先），无可用 allow 选项时回 `Cancelled`，每次裁决写 `agent.permission` 审计
+- **子进程与作用范围分离** — agent 子进程与 ACP 连接跑在中心节点；会话选定节点后，文件读写与命令经 `Capability` 落到本机或从节点的 `POST /api/v1/agent/exec/*`。工作区档的边界是**会话工作目录**，从节点的写权限口径复用 `daemon.web.fs_write`
+- **会话与历史** — 一会话一个目录：`meta.json` 原子写，`events.jsonl` 追加（超 8 MB 轮转为 `.1`，读取只取尾部窗口）；会话状态 `connecting / ready / busy / closed / failed`，已关闭的会话重启后仍在列表里并可回放事件。启动时把盘上仍标为运行中的会话落回「已关闭」并写明原因；只剩历史的会话仍可关闭、删除，向它发提示会指出先续接
+- **续接** — 外部 agent 在 `initialize` 里声明 `loadSession` 时才会话标为可续接，`resume` 走 `session/load`；未声明时返回可读错误，面板标注「历史只能查看」
+- **连接驱动** — 一轮提示与全部客户端请求都派生在连接驱动上（`cx.spawn` + `ConnectionTo` 克隆），处理函数立即返回，避免在处理栈上等自己发出的请求而自锁；单轮超过 `turn_timeout_secs` 先发取消再返回
+- **终端** — `TerminalTable` 用 `tokio::process` 起命令，stdout/stderr 由后台任务收进共享缓冲（超上限滚掉头部并标截断），`watch` 通道传退出码，`select!` 里响应 kill；方法覆盖 create / output / wait / kill / release / close_all。输出按 UTF-8 严格解码、失败回落 GBK（复用 `LogEncoding`），截尾落在字符边界与行首，中文 Windows 的 `cmd` 输出不再乱码
+- **接口** — `GET /api/v1/agent`（配置与节点表）、`GET|POST /api/v1/agent/sessions`、`GET|DELETE /api/v1/agent/sessions/{id}`、`POST …/{id}/prompt|cancel|close|resume`、`WS …/{id}/events`（同源校验、`snapshot` 帧、`lagged` 提示），以及从节点出口 `POST /api/v1/agent/exec/read|write|terminal`、`…/terminal/{id}/output|wait|kill`、`DELETE …/terminal/{id}`
+- **CLI** — 新增 `gugu agent`：`list` / `agents` / `new` / `show` / `prompt` / `cancel` / `close` / `resume` / `rm`，`--on` 指定会话作用于哪台节点，输出与表格沿用现有口径
+- **WebUI** — 新增「agent」视图：左侧会话卡片（状态、agent、节点、档位、轮数），右侧元信息、对话流与输入框；回复片段按类型合并成一条气泡，工具调用与权限裁决夹在流里；新建会话在面板内完成（agent、档位、节点、工作目录、标题），支持关闭、续接与删除
+- **审计动作码** — 请求侧 `agent.session.create` / `agent.prompt` / `agent.cancel` / `agent.close` / `agent.session.resume` / `agent.session.remove`，从节点出口 `agent.exec.write` / `agent.exec.terminal` / `agent.exec.kill`；运行期 `agent.permission` / `agent.terminal` / `agent.session.close`
+- **暴露门槛** — `Surface::AgentTerminal`：`daemon.agent.enabled` 且 `terminal` 为真时，监听非回环地址必须配置 `daemon.api_key`
+- **配置与体检** — 新增 `[daemon.agent]` 与 `[[daemon.agent.agents]]`；`gugu check` 展示启用状态、档位、命令执行开关与逐个 agent 定义，`problems()` 校验启用却无定义、重名、非法字符、缺 command、空档位与上限非法
+- **测试** — `crates/server/tests/agent_acp.rs` 以 `harness = false` 起真进程：测试二进制带 `--fake-agent` 时扮演 agent，覆盖 initialize → session/new → prompt → `fs/read_text_file` → `request_permission` → `fs/write_text_file` → `terminal/create` / `output` → EndTurn，三个用例分别验证只读档的写权限被拒、工作区档读写与命令、关闭后经 `session/load` 续接；`runtime` 另有重启校正、历史会话关闭删除与提示指向续接的单测
+
 ### 代码组织
 
 - **单一错误出口** —— server 新增 `api/error.rs`：`GuguError` 到 HTTP 状态码的唯一映射，handler 与 fs / webstack 子模块统一走 `failure` / `finish`，删掉四处并列的出口与二十余处内联状态码。`GuguError` 增加 `BadRequest`（参数不合法）与 `Internal`（服务端自身状态）两个变体；启动未知进程此前混用 400，现统一返回 404

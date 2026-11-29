@@ -30,6 +30,7 @@
 - **Web 服务器管理（nginx / OpenResty / Caddy）** — 纳管本机的 Web 服务实例：引擎与版本、运行状态、PID、监听端口，以及站点清单（域名、监听、根目录、上游、TLS、来源文件与行号）；`nginx -t` / `caddy validate` 校验配置，`nginx -s reload` / `caddy reload` 让运行中的实例重新加载；面板里可以直接改配置，先备份再写入，写入后自动校验，不通过立刻回滚。写开关 `daemon.webstack.write` 默认关闭，只读时看实例、看站点、跑校验照常可用
 - **数据库管理（MySQL / MariaDB / PostgreSQL / Redis / SQLite）** — 纳管本机的数据库实例：引擎与版本、运行状态、PID、监听端口与连接数（读系统套接字表，不连库、不要凭据）；按引擎解析配置的关键参数并给出静态巡检结论（监听面、鉴权、内存上限、持久化、页大小与碎片等）；读配置、改配置（写入前留底，写入后读回比对），启停与重载转给受管进程；整库备份与恢复（`mysqldump` / `pg_dump` / `redis-cli --rdb` / `VACUUM INTO`）与查询控制台（只读语句始终可用）。写开关 `daemon.dbstack.write` 默认关闭，只读时巡检、查询与备份照常可用
 - **证书巡检与签发** — 证书来源两路：Web 服务配置里引用的证书路径，以及 `[daemon.certs.entries]` 显式登记的证书；逐张给出到期日、剩余天数、域名覆盖、私钥配对与链完整性，Web 服务视图的 TLS 列直接显示结论，点开看完整字段。ACME 订单按 `renew_days` 自动续期（HTTP-01），签发后原子替换证书与私钥并按写开关决定是否重载；`gugu web cert list` / `renew` 在终端完成同一件事
+- **ACP agent 会话** — 守护进程作为 [Agent Client Protocol](https://agentclientprotocol.com/) 客户端，驱动 Claude Code、Gemini CLI、Codex 等外部 agent 的 ACP 适配器：多会话并存、历史落盘、权限三档（只读 / 工作区内 / 完全允许）由客户端裁决并写审计，agent 子进程跑在会话所属的节点上，文件与命令作用于那台机器
 - **文件浏览器** — 服务端文件浏览，快速选择工作目录和可执行文件
 - **API Key 认证** — 可选的 API Key 保护，WebUI 登录界面
 - **CORS 配置** — 可限制允许的跨域来源
@@ -245,6 +246,16 @@ gugu db backup <name> [--json]    # 导出整库备份，超出保留份数时�
 gugu db backups <name> [--json]   # 备份清单、所在目录与保留份数
 gugu db restore <name> <文件>     # 用备份覆盖当前库（需写开关；Redis 只给手工步骤）
 gugu db rm-backup <name> <文件>   # 删除一份备份（需写开关）
+gugu agent list [--json]          # 会话列表：状态、agent、节点、档位与轮数
+gugu agent agents [--json]        # 可选的外部 agent 定义与允许的权限档位
+gugu agent new -a claude [-p workspace] [--cwd DIR] [--on web1]
+                                  # 新建会话并启动 agent 子进程；-p 缺省只读
+gugu agent show <id> [-e 50]      # 会话详情与最近事件
+gugu agent prompt <id> "..."      # 发一轮提示并把输出回放到终端
+gugu agent cancel <id>            # 请求取消当前一轮
+gugu agent close <id>             # 关闭 agent 子进程，历史保留
+gugu agent resume <id>            # 续接已关闭的会话（需外部 agent 支持 session/load）
+gugu agent rm <id>                # 删除会话的本地记录
 gugu add <name> -x "node app.js"  # 添加进程
 gugu remove <name>                # 移除进程
 gugu reload                       # 重新加载配置文件
@@ -360,6 +371,23 @@ gugu add frontend -x "bun run dev" \
 | POST | `/api/v1/dbstack/{name}/backups` | 导出一份整库备份，超出保留份数自动清理最旧的 |
 | DELETE | `/api/v1/dbstack/{name}/backups/{file}` | 删除一份备份（需写开关） |
 | POST | `/api/v1/dbstack/{name}/restore` | 用备份覆盖当前库 `{file}`（需写开关；Redis 返回 400 并给出手工步骤） |
+| GET | `/api/v1/agent` | agent 是否启用、允许的档位、外部 agent 定义、会话上限与节点表 |
+| GET | `/api/v1/agent/sessions` | 会话列表（运行中的在前，已关闭的从磁盘补上） |
+| POST | `/api/v1/agent/sessions` | 新建会话 `{agent, node?, cwd?, policy, title?}`，启动 agent 子进程 |
+| GET | `/api/v1/agent/sessions/{id}?limit=500` | 会话元信息与最近事件 |
+| DELETE | `/api/v1/agent/sessions/{id}` | 关闭并删除会话记录 |
+| POST | `/api/v1/agent/sessions/{id}/prompt` | 发一轮提示 `{text}`，等 agent 结束本轮后返回停止原因与耗时 |
+| POST | `/api/v1/agent/sessions/{id}/cancel` | 请求取消当前一轮（协议里是通知，不保证立刻停下） |
+| POST | `/api/v1/agent/sessions/{id}/close` | 关闭 agent 子进程与终端，历史保留 |
+| POST | `/api/v1/agent/sessions/{id}/resume` | 用 `session/load` 续接；外部 agent 未声明该能力时返回可读错误 |
+| WS | `/api/v1/agent/sessions/{id}/events` | 会话事件流：`snapshot` 帧给元信息，随后是增量事件，落后时给 `lagged` 帧 |
+| POST | `/api/v1/agent/exec/read` | 从节点能力出口：按行读文本 `{path, line?, limit?}` |
+| POST | `/api/v1/agent/exec/write` | 从节点能力出口：写文本 `{path, content}` |
+| POST | `/api/v1/agent/exec/terminal` | 从节点能力出口：起一条命令 `{command, args, cwd, env}`，返回终端标识 |
+| POST | `/api/v1/agent/exec/terminal/{id}/output` | 取终端输出 `{offset?}`，返回文本与是否截断 |
+| POST | `/api/v1/agent/exec/terminal/{id}/wait` | 等命令退出，返回退出码 |
+| POST | `/api/v1/agent/exec/terminal/{id}/kill` | 结束命令 |
+| DELETE | `/api/v1/agent/exec/terminal/{id}` | 释放终端句柄 |
 | POST | `/api/v1/reload` | 重新加载配置 |
 | POST | `/api/v1/shutdown` | 优雅停止守护进程（先停所有子进程） |
 | WS | `/api/v1/ws` | 实时状态推送 |
@@ -376,16 +404,19 @@ gugu-guard/
 │   ├── core/       # 核心库：配置（含未知键告警）、进程管理（生命周期/依赖/资源硬限/健康检查）、
 │   │               # 日志（采集/结构化/轮转/检索）、指标与退出历史、套接字探针、
 │   │               # 文件管理（作用域/读写/打包/分片/解压/跨节点搬运）、Web 服务器管理、
-│   │               # 数据库管理（巡检/查询/备份恢复/配置写入）、证书（解析/巡检/ACME 签发续期）、更新、审计
+│   │               # 数据库管理（巡检/查询/备份恢复/配置写入）、证书（解析/巡检/ACME 签发续期）、
+│   │               # agent 配置（外部 agent 定义与权限档位）、更新、审计
 │   ├── server/     # Web 服务：REST API（按资源分模块）、WebSocket、认证、审计中间件、
 │   │               # 内置终端、节点代理、文件传输、更新服务、静态资源
+│   │               # agent（policy 裁决 / capability 跨节点能力 / terminal 进程表 /
+│   │               #        session 会话落盘 / runtime ACP 连接驱动）
 │   └── cli/        # 命令行工具：客户端按命令域分模块，本地命令（daemon/install/check）就地处理
 ├── web/            # WebUI (无构建步骤，ES 模块直接内嵌进二进制)
-│   ├── index.html  # 页面骨架：六个视图 section、抽屉、浮层
+│   ├── index.html  # 页面骨架：七个视图 section、抽屉、浮层
 │   ├── css/        # tokens(设计令牌) / layout(骨架) / components(通用控件) / panels(面板) / views(视图专属)
 │   ├── tools/      # check.mjs：import 目标、分层、导出面与 DOM id 的静态检查
 │   └── js/         # core(状态/接口/实时通道/格式化) · ui(基件/浮层/对话框/抽屉/提示/错误上报)
-│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/主从骨架/文件/Web 服务/数据库/审计/终端)
+│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/主从骨架/文件/Web 服务/数据库/审计/终端/agent)
 │                   # panels(概览/日志/指标/更新/进程抽屉) · forms(字段/动态行/健康检查/网络/告警/文件浏览/表单主体)
 │                   # main(接线与启动)
 ├── config.example.toml
@@ -841,6 +872,66 @@ addr = "127.0.0.1"               # 只给本机用时，回环监听可以不带
 - **协议** — 客户端 `{"type":"input","data":"..."}`、`{"type":"resize","cols":120,"rows":30}`；
   服务端 `{"type":"ready","shell","cwd","max_sessions","idle_timeout_secs"}`、`{"type":"data","data":"..."}`、
   `{"type":"exit","code","reason"}`
+
+### ACP agent 会话
+
+守护进程在 ACP 里扮演**客户端**：它按配置把一个实现了 Agent Client Protocol 的外部程序
+（Claude Code、Gemini CLI、Codex 的 ACP 适配器）作为子进程拉起，替它完成文件读写、命令执行与权限裁决，
+由此拿到会话、审计与跨节点的统一入口。模型与提示词都在那个外部程序里。
+
+```toml
+[daemon.agent]
+enabled = true                    # 默认 false
+state_dir = "agent"               # 会话记录目录；相对路径以配置文件所在目录为基准
+max_sessions = 4                  # 同时保持的会话数上限（含已关闭仍在列表里的）
+turn_timeout_secs = 600           # 单轮提示的最长等待，到时先取消再返回
+output_limit = 262144             # 单条命令保留的输出字节数，超出保留尾部
+allow = ["read-only", "workspace"]  # 允许选择的档位；full 需要显式加进来
+terminal = true                   # 是否允许 agent 在节点上起命令
+
+[[daemon.agent.agents]]
+name = "claude"                   # 会话引用与审计里的标识
+label = "Claude Code"             # 面板显示名，可省略
+command = "claude-code-acp"       # 可执行文件或命令名，按 PATH 查找
+args = []
+cwd = "/home/user/project"        # 默认工作目录；相对路径以配置文件所在目录为基准
+env = { ANTHROPIC_API_KEY = "..." }  # 传给子进程的环境变量，界面上只显示键名
+```
+
+- **三档权限** — `read-only` 只放行读、检索、推理与取页面，写文件与执行命令一律拒绝；
+  `workspace` 对写、删、改名、执行、以及无法判定副作用的工具要求 `locations` 非空且**全部**落在会话工作目录内，
+  拿不到作用范围就拒绝；`full` 放行，实际范围仍受节点自己的 `fs_roots` 与 `fs_write` 约束。
+  裁决发生在客户端：不向 agent 声明 `fs/write_text_file` 与 `terminal` 能力时，agent 根本无从使用。
+  每次裁决写 `agent.permission` 审计，每条命令写 `agent.terminal`
+- **子进程落在中心节点，作用范围落在所选节点** — 会话创建时选节点：本机直连，从节点经
+  `POST /api/v1/agent/exec/*` 转发。文件与命令都作用于那台机器，从节点的写权限口径复用 `daemon.web.fs_write`
+- **多会话与历史** — 每个会话一个目录：`meta.json` 存身份与状态，`events.jsonl` 追加事件（超过 8 MB 轮转为 `.1`）。
+  守护进程重启时把盘上仍标为运行中的会话落回「已关闭」并写明原因，列表不会显示成还能对话的假象；
+  只剩历史的会话照样可以查看事件、关闭与删除
+- **续接** — 只有外部 agent 在 `initialize` 里声明 `loadSession` 才会话标为可续接；
+  此时 `resume` 走 `session/load` 接着原来的对话，否则返回可读的错误，面板上也如实标注
+- **命令输出解码** — 子进程输出按 UTF-8 严格解码，失败再按 GBK 兜底，与日志面板同一套口径；
+  中文 Windows 上 `cmd` 写的是代码页 936 的字节，面板不会显示成乱码
+- **事件流** — `WS /api/v1/agent/sessions/{id}/events` 先给一份 `snapshot` 帧（会话元信息），
+  随后推送增量事件（回复、思考、工具调用、权限裁决、计划、结束）；面板落后太多时给 `lagged` 帧而不是静默丢弃
+- **CLI 与面板** — `gugu agent` 一组命令覆盖列表、新建、提示、详情、取消、关闭、续接与删除；
+  WebUI 的「agent」视图左侧是会话列表，右侧是对话流与输入框，工具调用与权限裁决夹在回复之间
+- **审计** — 请求侧记 `agent.session.create` / `agent.prompt` / `agent.cancel` / `agent.close` /
+  `agent.session.resume` / `agent.session.remove`，从节点出口记 `agent.exec.write` / `agent.exec.terminal` / `agent.exec.kill`；
+  运行期另记 `agent.permission`、`agent.terminal`、`agent.session.close`
+- **暴露门槛** — `enabled` 且 `terminal` 时，监听非回环地址必须配置 `daemon.api_key`，与内置终端、文件写共用同一张校验表
+
+```mermaid
+flowchart LR
+    U["WebUI / CLI"] -->|"REST + WS"| H["中心节点<br/>agent runtime"]
+    H -->|"ACP over stdio"| A["外部 agent 子进程"]
+    A -->|"fs/read_text_file<br/>fs/write_text_file"| C{"权限裁决"}
+    A -->|"terminal/create<br/>terminal/output"| C
+    C -->|"放行"| T{"会话所属节点"}
+    C -->|"拒绝 + agent.permission 审计"| H
+    T -->|"本机"| L["Local 文件与进程表"]
+    T -->|"从节点"| R["POST /api/v1/agent/exec/*"]
+```
 
 ### 多节点
 

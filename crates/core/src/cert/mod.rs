@@ -8,14 +8,18 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+mod acme;
 mod config;
 mod key;
 mod parse;
+mod renew;
 mod source;
 mod verdict;
 
-pub use config::{CertConfig, CertEntry, DEFAULT_WARN_DAYS};
+pub use acme::{issue, issue_with, Issued};
+pub use config::{AcmeConfig, AcmeOrder, CertConfig, CertEntry, DEFAULT_WARN_DAYS};
 pub use parse::parse_chain;
+pub use renew::{plan, run, store, Outcome, PlanItem};
 pub use source::{collect, Sources};
 
 /// 证书里对外展示的字段，时间统一是 UTC 秒精度的 RFC3339。

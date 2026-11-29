@@ -29,6 +29,7 @@
 - **文件管理** — 白名单目录内的浏览器：目录浏览、文本预览（UTF-8 / GBK 自动解码）、原始文件下载与目录打包下载（zip 流式）、上传（拖拽、整目录、大文件分片续传、实时进度与取消）、归档解压（zip / tar / tar.gz，解到旁边的同名目录，覆盖需确认）、剪切与粘贴（同节点即移动，跨节点由中心节点搬运）、新建目录与空文件、改名/移动、复制、删除；写操作默认关闭，开启后受白名单与 API Key 双重约束，所有写操作进审计
 - **Web 服务器管理（nginx / OpenResty / Caddy）** — 纳管本机的 Web 服务实例：引擎与版本、运行状态、PID、监听端口，以及站点清单（域名、监听、根目录、上游、TLS、来源文件与行号）；`nginx -t` / `caddy validate` 校验配置，`nginx -s reload` / `caddy reload` 让运行中的实例重新加载；面板里可以直接改配置，先备份再写入，写入后自动校验，不通过立刻回滚。写开关 `daemon.webstack.write` 默认关闭，只读时看实例、看站点、跑校验照常可用
 - **数据库管理（MySQL / MariaDB / PostgreSQL / Redis / SQLite）** — 纳管本机的数据库实例：引擎与版本、运行状态、PID、监听端口与连接数（读系统套接字表，不连库、不要凭据）；按引擎解析配置的关键参数并给出静态巡检结论（监听面、鉴权、内存上限、持久化、页大小与碎片等）；读配置、改配置（写入前留底，写入后读回比对），启停与重载转给受管进程；整库备份与恢复（`mysqldump` / `pg_dump` / `redis-cli --rdb` / `VACUUM INTO`）与查询控制台（只读语句始终可用）。写开关 `daemon.dbstack.write` 默认关闭，只读时巡检、查询与备份照常可用
+- **证书巡检与签发** — 证书来源两路：Web 服务配置里引用的证书路径，以及 `[daemon.certs.entries]` 显式登记的证书；逐张给出到期日、剩余天数、域名覆盖、私钥配对与链完整性，Web 服务视图的 TLS 列直接显示结论，点开看完整字段。ACME 订单按 `renew_days` 自动续期（HTTP-01），签发后原子替换证书与私钥并按写开关决定是否重载；`gugu web cert list` / `renew` 在终端完成同一件事
 - **文件浏览器** — 服务端文件浏览，快速选择工作目录和可执行文件
 - **API Key 认证** — 可选的 API Key 保护，WebUI 登录界面
 - **CORS 配置** — 可限制允许的跨域来源
@@ -226,6 +227,8 @@ gugu web reload <name>            # 让运行中的实例重新加载配置（�
 gugu web config <name> [--path P] # 打印配置文件内容，缺省为主配置
 gugu web save <name> [--path P] [--file F]
                                   # 写入配置：备份 → 校验 → 失败回滚；缺省从标准输入读
+gugu web cert list [--json]       # 巡验证书：到期、剩余天数、域名覆盖、私钥配对、链与续期计划
+gugu web cert renew [--name N]    # 签发或续期 ACME 订单；指定订单名可单独签发
 gugu db list [--json]             # 纳管的数据库实例：引擎、版本、状态、端口、连接数
 gugu db status <name> [--json]    # 实例详情：关键参数与巡检结论
 gugu db check <name> [--json]     # 只读巡检，不连库、不改动文件；有错误级问题时退出码非零
@@ -341,6 +344,8 @@ gugu add frontend -x "bun run dev" \
 | POST | `/api/v1/webstack/{name}/reload` | 重载配置（需 `daemon.webstack.write`） |
 | GET | `/api/v1/webstack/{name}/config?path=...` | 读配置文件（缺省主配置，路径限制在配置目录内） |
 | PUT | `/api/v1/webstack/{name}/config` | 写配置文件 `{content, path?}`：备份 → 校验 → 失败回滚，校验不过返回 422 |
+| GET | `/api/v1/certs` | 证书巡检汇总：逐张结论、统计、续期计划与采集告警 |
+| POST | `/api/v1/certs/renew` | 签发或续期 ACME 订单 `{name?}`：指定订单强制签发，缺省只续已到期的 |
 | GET | `/api/v1/dbstack` | 纳管的数据库实例、是否可写与配置项问题 |
 | GET | `/api/v1/dbstack/{name}` | 实例详情：引擎、版本、状态、端口、连接数、关键参数与巡检结论 |
 | POST | `/api/v1/dbstack/{name}/check` | 重新巡检配置与库文件，返回结论与耗时 |
@@ -371,7 +376,7 @@ gugu-guard/
 │   ├── core/       # 核心库：配置（含未知键告警）、进程管理（生命周期/依赖/资源硬限/健康检查）、
 │   │               # 日志（采集/结构化/轮转/检索）、指标与退出历史、套接字探针、
 │   │               # 文件管理（作用域/读写/打包/分片/解压/跨节点搬运）、Web 服务器管理、
-│   │               # 数据库管理（巡检/查询/备份恢复/配置写入）、更新、审计
+│   │               # 数据库管理（巡检/查询/备份恢复/配置写入）、证书（解析/巡检/ACME 签发续期）、更新、审计
 │   ├── server/     # Web 服务：REST API（按资源分模块）、WebSocket、认证、审计中间件、
 │   │               # 内置终端、节点代理、文件传输、更新服务、静态资源
 │   └── cli/        # 命令行工具：客户端按命令域分模块，本地命令（daemon/install/check）就地处理
@@ -643,6 +648,72 @@ flowchart TD
     E -->|未通过| G["写回原内容并删除本次备份"]
     G --> H["返回 422，正文是工具输出"]
 ```
+
+### 证书（巡检与 ACME 签发）
+
+```toml
+[daemon.certs]
+warn_days = 30                          # 剩余天数小于等于它就报临期
+
+[[daemon.certs.entries]]                # 显式登记 Web 服务配置里看不到的证书
+name = "api"                            # 展示名，同时用于去重
+cert = "certs/api/fullchain.pem"        # 证书链；相对路径以配置文件所在目录为基准
+key = "certs/api/privkey.pem"           # 私钥，用于核对配对
+hosts = ["api.example.com"]             # 期望覆盖的域名，为空时跳过覆盖判断
+
+[daemon.certs.acme]
+enabled = true                          # 开启后台自动续期，每小时检查一次
+contact = "mailto:ops@example.com"      # 账户联系地址
+webroot = "/var/www/acme"               # HTTP-01 挑战文件写入的目录
+renew_days = 30                         # 剩余天数不高于它就续期
+
+[[daemon.certs.acme.orders]]
+name = "site"                           # 订单名，gugu web cert renew --name 用它
+domains = ["example.com", "www.example.com"]
+cert = "certs/site/fullchain.pem"
+key = "certs/site/privkey.pem"
+# webroot = "/var/www/site"             # 覆盖全局 webroot
+```
+
+证书来源有两路，按路径合并成一条：Web 服务配置里 `ssl_certificate` / `ssl_certificate_key` 与 Caddy 的
+`tls <cert> <key>` 直接扫出来的，加 `[daemon.certs.entries]` 显式登记的。同一个文件被多个站点引用时域名取并集，
+登记项优先保留私钥与域名。
+
+- **巡检** — 每次请求都重新读文件、重新解析，不缓存：有效期与剩余天数、SAN、密钥算法与位数、签名算法、
+  自签与 CA 标记；配了私钥就把私钥推导成公钥 DER 与证书 SPKI 逐字比对，不是只比算法名
+- **结论分级** — 只有错误级结论会把整张判为不通过：`cert.expired`（已过期）、`cert.not-yet-valid`（未生效）、
+  `cert.host-missing`（域名不在 SAN 里，通配符按单层匹配）、`cert.key-mismatch`（私钥与证书不是一对）、
+  `cert.read` / `cert.parse`（读不到或解析失败）。以下记为警告：`cert.expiring`（临期）、`cert.self-signed`（自签）、
+  `cert.chain-short`（缺中间证书）、`cert.chain-order`（链序不对）、`cert.key-unreadable`（私钥读不出）；
+  私钥算法不在支持范围记为提示 `cert.key-unchecked`
+- **签发与续期** — 走 ACME HTTP-01：账户凭据落在 `state_dir`（缺省 `certs/acme/account.json`），挑战文件写进
+  `webroot` 下的 `.well-known/acme-challenge/`，签完即清理。新证书先写 `<文件名>.gugu-new`，旧文件备份为
+  `<文件名>.gugu-bak`，再改名就位，两个文件都替换成功才算完成
+- **重载** — 续期成功后按 `daemon.webstack.write` 决定是否重载：开关开着就逐个重载已登记实例，关着就在返回体里
+  说明去 Web 服务视图手动重载
+- **审计** — `cert.renew`（签发与续期证书），对象记订单名，失败原因写进备注
+- **通配符** — HTTP-01 验证不了通配符域名，配置校验阶段直接拒绝并提示改用 DNS-01
+
+```mermaid
+flowchart TD
+    A["gugu web cert list / GET /api/v1/certs"] --> B["采集来源：扫描 Web 配置 + 配置登记项"]
+    B --> C["按证书路径合并，域名取并集"]
+    C --> D["逐张解析：有效期、SAN、链、私钥配对"]
+    D --> E{"有错误级结论"}
+    E -->|是| F["判为不通过，列出每条原因"]
+    E -->|否| G["通过；临期与自签记为警告"]
+    B --> H["续期计划：按 renew_days 判断是否到期"]
+    H --> I["gugu web cert renew"]
+    I --> J["ACME 下单 → HTTP-01 挑战 → 下载证书"]
+    J --> K["临时文件 + 备份 + 改名就位"]
+    K --> L{"daemon.webstack.write"}
+    L -->|开| M["重载纳管实例"]
+    L -->|关| N["提示手动重载"]
+```
+
+本机验证覆盖到订单全流程：本地起一个假 ACME 目录（directory / nonce / account / order / authz / challenge /
+finalize / cert），账户注册与落盘、订单推进、挑战文件写入并被服务端读到、CSR 与证书下载、挑战清理都跑通。
+公网签发需要真实域名解析到本机并放通 80 端口，这一段的最后一次真实签发由使用者在自己的环境完成。
 
 ### 数据库（MySQL / MariaDB / PostgreSQL / Redis / SQLite）
 

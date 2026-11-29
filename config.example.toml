@@ -45,6 +45,30 @@ port = 9090
 # config = "C:/nginx/conf/nginx.conf"  # 主配置，同上
 # admin = "http://127.0.0.1:2019"      # 仅 Caddy：管理接口地址，非默认端口时填
 
+# 证书管理 (可选)：巡验证书的到期、域名覆盖、私钥配对与链完整性，并按 ACME 订单签发与续期。
+# 证书来源两路：Web 服务配置里引用的证书路径自动扫到，另有这里显式登记的条目。
+# [daemon.certs]
+# warn_days = 30                # 剩余天数小于等于它就报临期
+
+# [[daemon.certs.entries]]      # 显式登记 Web 服务配置里看不到的证书
+# name = "api"                  # 展示名，同时用于去重
+# cert = "certs/api/fullchain.pem"  # 证书链；相对路径以本配置文件所在目录为基准
+# key = "certs/api/privkey.pem"     # 私钥，用于核对配对
+# hosts = ["api.example.com"]   # 期望覆盖的域名，为空时跳过覆盖判断
+
+# [daemon.certs.acme]           # 自动签发与续期，走 HTTP-01
+# enabled = true                # 开启后台自动续期，每小时检查一次
+# contact = "mailto:ops@example.com"  # 账户联系地址
+# webroot = "/var/www/acme"     # 挑战文件写入目录，Web 服务器要能提供 /.well-known/acme-challenge/
+# renew_days = 30               # 剩余天数不高于它就续期
+
+# [[daemon.certs.acme.orders]]  # 一个订单：一组域名对应一对证书与私钥
+# name = "site"                 # 订单名，gugu web cert renew --name 用它
+# domains = ["example.com", "www.example.com"]
+# cert = "certs/site/fullchain.pem"
+# key = "certs/site/privkey.pem"
+# webroot = "/var/www/site"     # 覆盖全局 webroot
+
 # 数据库管理 (可选)：纳管 MySQL / MariaDB / PostgreSQL / Redis / SQLite，巡检参数、看改配置、
 # 执行语句、整库备份与恢复，启停交给进程管理。一个实例都没登记时按安装惯例自动发现，
 # 只读能力零配置可用；SQLite 是文件而非服务，需要显式登记。

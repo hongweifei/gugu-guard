@@ -28,6 +28,7 @@ A cross-platform process guardian and manager built with Rust. Manage your servi
 - **Direct Execution** — Commands launch without a shell by default, so args with spaces or special characters aren't split or injected; set `shell = true` for shell features
 - **File Management** — Browser over whitelisted directories: listing, text preview (UTF-8 / GBK auto-decoded), raw downloads and zip archives of whole directories, uploads (drag and drop, whole folders, chunked resume for large files, live progress and cancel), archive extraction (zip / tar / tar.gz into a sibling folder, overwrite confirmed), cut and paste (a move on the same node, a hub-driven transfer across nodes), creating directories and empty files, rename/move, copy, delete. Writes are off by default; once enabled they sit behind both the whitelist and the API key, and every write is audited
 - **Database Management (MySQL / MariaDB / PostgreSQL / Redis / SQLite)** — Manage local database instances: engine and version, running state, PID, listening ports and live connection count (counted from the OS socket table, without logging in); parse engine-specific settings and report static findings (listen surface, authentication, memory ceiling, persistence, page size and free pages); read and write configs (backup before, byte-for-byte read-back after), with start/stop and reload handed to managed processes; whole-database backup and restore (`mysqldump` / `pg_dump` / `redis-cli --rdb` / `VACUUM INTO`) plus a query console where read-only statements always work. The write switch `daemon.dbstack.write` is off by default; read-only mode still inspects, queries and backs up
+- **Certificate Inspection & Issuance** — two sources: certificate paths referenced by web server configs, plus certificates declared under `[daemon.certs.entries]`. Each one reports its expiry, days left, host coverage, key pairing and chain completeness; the web service view shows the verdict in its TLS column and the full record on click. ACME orders renew by `renew_days` over HTTP-01; a successful issuance replaces the certificate and key atomically and reloads the web server when the write switch is on. `gugu web cert list` / `renew` do the same from a terminal
 - **File Browser** — Server-side file browsing for quick directory and executable selection
 - **API Key Auth** — Optional API key protection with WebUI login dialog
 - **CORS Config** — Configurable allowed cross-origin origins
@@ -224,6 +225,8 @@ gugu web reload <name>            # Make the running instance reload its config 
 gugu web config <name> [--path P] # Print a config file; the main config by default
 gugu web save <name> [--path P] [--file F]
                                   # Write a config: back up, validate, roll back on failure; stdin by default
+gugu web cert list [--json]       # Inspect certificates: expiry, days left, name coverage, key pairing, chain, renewal plan
+gugu web cert renew [--name N]    # Issue or renew ACME orders; a name forces that single order
 gugu db list [--json]             # Managed databases: engine, version, state, port, connections
 gugu db status <name> [--json]    # Instance detail: key settings and findings
 gugu db check <name> [--json]     # Read-only inspection; logs in nowhere, touches no file
@@ -341,6 +344,8 @@ cgroup v2 hard limits on Linux and Job Object limits on Windows (see
 | POST | `/api/v1/webstack/{name}/reload` | Reload config (requires `daemon.webstack.write`) |
 | GET | `/api/v1/webstack/{name}/config?path=...` | Read a config file (main config by default, confined to the config directory) |
 | PUT | `/api/v1/webstack/{name}/config` | Write a config `{content, path?}`: back up, validate, roll back on failure (422) |
+| GET | `/api/v1/certs` | Certificate inspection: per-certificate findings, totals, renewal plan and collection warnings |
+| POST | `/api/v1/certs/renew` | Issue or renew ACME orders `{name?}`: a name forces it, otherwise only due orders run |
 | GET | `/api/v1/dbstack` | Managed database instances, whether writes are enabled, and config problems |
 | GET | `/api/v1/dbstack/{name}` | Instance detail: engine, version, state, ports, connections, settings and findings |
 | POST | `/api/v1/dbstack/{name}/check` | Re-inspect config and data files, returning findings and elapsed time |
@@ -371,7 +376,7 @@ gugu-guard/
 │   │               # checks), logging (capture/parsing/rotation/search), metrics & exit journal, socket probes,
 │   │               # file management (scoped read/write, archive, chunked upload, extract, cross-node relay),
 │   │               # web server management, database management (inspection/query/backup/restore/config write),
-│   │               # self-update, audit
+│   │               # certificates (parsing/inspection/ACME issuance and renewal), self-update, audit
 │   ├── server/     # Web server: REST API by resource, WebSocket, auth, audit middleware, built-in terminal,
 │   │               # node proxy, file transfer, update service, static assets
 │   └── cli/        # Command line tool: client split by command domain, local commands handled in place
@@ -733,6 +738,77 @@ flowchart TD
     E -->|Fails| G["Write the original bytes back and drop this backup"]
     G --> H["Return 422 with the tool output"]
 ```
+
+### Certificates (inspection and ACME issuance)
+
+```toml
+[daemon.certs]
+warn_days = 30                          # Days left at or below this value raise an expiring warning
+
+[[daemon.certs.entries]]                # Register certificates the web server configs never mention
+name = "api"                            # Display name, also used for de-duplication
+cert = "certs/api/fullchain.pem"        # Certificate chain; relative paths resolve against the config directory
+key = "certs/api/privkey.pem"           # Private key, used to check pairing
+hosts = ["api.example.com"]             # Hosts the certificate must cover; empty skips coverage checks
+
+[daemon.certs.acme]
+enabled = true                          # Background renewal every hour
+contact = "mailto:ops@example.com"      # Account contact
+webroot = "/var/www/acme"               # Where HTTP-01 challenge files are written
+renew_days = 30                         # Renew when days left are at or below this value
+
+[[daemon.certs.acme.orders]]
+name = "site"                           # Order name used by gugu web cert renew --name
+domains = ["example.com", "www.example.com"]
+cert = "certs/site/fullchain.pem"
+key = "certs/site/privkey.pem"
+# webroot = "/var/www/site"             # Per-order override of the global webroot
+```
+
+Two sources feed the inspection, merged by file path: certificate paths found in web server configs
+(`ssl_certificate` / `ssl_certificate_key`, Caddy's `tls <cert> <key>`) and entries declared under
+`[daemon.certs.entries]`. When several sites share one file the hosts are unioned, and a declared entry keeps its
+private key and hosts.
+
+- **Inspection** — files are read and parsed on every request, nothing is cached: validity window and days left,
+  SANs, key algorithm and size, signature algorithm, self-signed and CA flags. When a private key is configured it is
+  reduced to a public key DER and compared byte for byte against the certificate SPKI, not just by algorithm name
+- **Verdict levels** — only error findings fail a certificate: `cert.expired`, `cert.not-yet-valid`,
+  `cert.host-missing` (host absent from the SANs, wildcards match one label), `cert.key-mismatch`,
+  `cert.read` / `cert.parse`. Warnings are `cert.expiring`, `cert.self-signed`, `cert.chain-short`,
+  `cert.chain-order` and `cert.key-unreadable`; an unsupported key algorithm is reported as the info
+  `cert.key-unchecked`
+- **Issuance and renewal** — ACME over HTTP-01: account credentials land in `state_dir` (default
+  `certs/acme/account.json`), challenge files go under `<webroot>/.well-known/acme-challenge/` and are removed
+  afterwards. A new certificate is written to `<file>.gugu-new`, the old file is copied to `<file>.gugu-bak`, and both
+  files are renamed into place before the order counts as done
+- **Reload** — after a successful renewal the daemon follows `daemon.webstack.write`: with the switch on it reloads
+  every managed instance, with it off the response says to reload from the web view
+- **Audit** — `cert.renew`, with the order name as the target and failures in the detail
+- **Wildcards** — HTTP-01 cannot validate wildcards, so config validation rejects them and points at DNS-01
+
+```mermaid
+flowchart TD
+    A["gugu web cert list / GET /api/v1/certs"] --> B["Collect sources: scan web configs + declared entries"]
+    B --> C["Merge by certificate path, union the hosts"]
+    C --> D["Parse each: validity, SANs, chain, key pairing"]
+    D --> E{"Any error finding"}
+    E -->|Yes| F["Fail, list every reason"]
+    E -->|No| G["Pass; expiring and self-signed stay warnings"]
+    B --> H["Renewal plan: decide due by renew_days"]
+    H --> I["gugu web cert renew"]
+    I --> J["ACME order, HTTP-01 challenge, download"]
+    J --> K["Temp file, backup, rename into place"]
+    K --> L{"daemon.webstack.write"}
+    L -->|On| M["Reload managed instances"]
+    L -->|Off| N["Tell the caller to reload manually"]
+```
+
+The local verification covers the whole order flow: a fake ACME directory (directory / nonce / account / order /
+authz / challenge / finalize / cert) exercises account registration and persistence, order progress, challenge files
+written and read back by the server, CSR, certificate download and cleanup. A real Let's Encrypt issuance needs a
+public hostname pointing at the machine with port 80 open, and that last step is left to the operator's own
+environment.
 
 ### Databases (MySQL / MariaDB / PostgreSQL / Redis / SQLite)
 

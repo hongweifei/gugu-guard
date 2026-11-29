@@ -28,6 +28,19 @@
 - **审计** —— 新增 `web.test`（校验 Web 配置）、`web.reload`（重载 Web 服务）、`web.save`（保存 Web 配置），对象记实例名
 - **配置项** —— 新增 `[daemon.webstack]`（`write`）与 `[[daemon.webstack.instances]]`（`name` / `kind` / `binary` / `config` / `admin`），实例路径的相对写法以配置文件所在目录为基准
 
+### 证书巡检与签发
+
+- **证书来源** —— 两路合并：Web 服务器配置里 `ssl_certificate` / `ssl_certificate_key` 与 Caddy 的 `tls <cert> <key>` 扫出来的，加 `[daemon.certs.entries]` 显式登记的。同一路径只留一条，域名取并集，登记项优先保留私钥与域名；路径含 `$` 的变量写法跳过并给出采集告警
+- **巡检与结论** —— 每次请求重新读文件、重新解析，不缓存：有效期与剩余天数（UTC 秒精度）、SAN、密钥算法与位数、签名算法、自签与 CA 标记。配了私钥就把私钥推导成公钥 DER 与证书 SPKI 逐字比对。结论分级：`cert.expired` / `cert.not-yet-valid` / `cert.host-missing` / `cert.key-mismatch` / `cert.read` / `cert.parse` 为错误，`cert.expiring` / `cert.self-signed` / `cert.chain-short` / `cert.chain-order` / `cert.key-unreadable` 为警告，`cert.key-unchecked` 为提示；只有错误级结论让整张判为不通过
+- **签发与续期** —— `instant-acme` 走 HTTP-01：账户凭据落 `state_dir/account.json`（缺省 `certs/acme`），挑战文件写进 `<webroot>/.well-known/acme-challenge/` 签完即清理。新证书先写 `<文件名>.gugu-new`，旧文件备份为 `<文件名>.gugu-bak`，两份都改名就位才算完成。通配符域名在配置校验阶段拒绝并提示改用 DNS-01
+- **接口** —— `GET /api/v1/certs` 返回逐张结论、统计、采集告警与续期计划；`POST /api/v1/certs/renew` body `{name?}`，指定订单强制签发，缺省只处理已到期的订单，`acme.enabled` 关闭且未指定订单时返回 422，订单不存在返回 404；成功后按 `daemon.webstack.write` 决定是否重载已登记实例，返回体写明重载结果
+- **后台任务** —— `daemon.certs.acme.enabled` 打开后每小时检查一次续期，任务随服务启动与停止
+- **CLI** —— `gugu web cert list` 输出到期日、剩余天数、来源与逐条结论，附带续期计划；`gugu web cert renew [--name N]` 签发或续期，任一订单失败时退出码非零；两者都支持 `--json`
+- **WebUI** —— Web 服务视图的 TLS 列逐张显示剩余天数、到期日与结论色，路径写成变量时标为「路径未定位」；点开在报告面板看完整字段：主体、签发者、序列号、有效期、密钥、签名算法、SAN、自签标记、私钥配对与逐条结论
+- **审计** —— 新增 `cert.renew`，对象记订单名，失败原因写进备注
+- **配置项** —— 新增 `[daemon.certs]`（`warn_days`）、`[[daemon.certs.entries]]`（`name` / `cert` / `key` / `hosts`）与 `[daemon.certs.acme]`（`enabled` / `directory` / `contact` / `state_dir` / `webroot` / `renew_days` / `[[daemon.certs.acme.orders]]`），路径的相对写法以配置文件所在目录为基准，ACME 状态目录缺省为配置文件所在目录下的 `certs/acme`
+- **已知边界** —— 公网签发需要真实域名解析到本机并放通 80 端口。本机验证用假 ACME 目录覆盖订单全流程（账户注册与落盘、订单推进、挑战文件写入并被服务端读到、CSR、证书下载、挑战清理），最后一次真实签发由使用者在自己的环境完成；私有 ACME 根证书（`root_cert`）本轮未实现
+
 ### 数据库管理（MySQL / MariaDB / PostgreSQL / Redis / SQLite）
 
 - **实例与巡检** —— `[daemon.dbstack.instances]` 登记实例的引擎、二进制、主配置、数据目录、端口、连接参数与关联的受管进程；一个都没登记时按安装惯例与 PATH 自动发现（SQLite 需显式登记库文件），只读能力零配置可用。列表给出引擎、版本、运行状态、PID、监听端口与已建立连接数；连接数读系统套接字表，不连库、不使用凭据

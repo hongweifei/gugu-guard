@@ -51,6 +51,7 @@ export function settingsReset() {
     clear($('settings-form'));
     clear($('settings-nav'));
     show($('settings-report'), false);
+    show($('settings-readonly'), false);
     $('settings-mode').textContent = '读取中…';
     $('settings-save').disabled = true;
 }
@@ -109,19 +110,24 @@ function pickSection(key) {
 function renderMode() {
     const data = store.data;
     const mode = $('settings-mode');
+    const notice = $('settings-readonly');
     if (!data) {
         mode.textContent = '';
+        show(notice, false);
         return;
     }
     if (!data.path) {
         mode.textContent = '当前进程没有绑定配置文件：设置以启动参数为准，面板只能查看默认值';
     } else if (!data.writable) {
-        mode.textContent = '只读：保存配置需要打开 daemon.web.fs_write，或在命令行编辑文件后 reload';
+        mode.textContent = '只读：这个面板现在不能保存配置';
     } else if (data.problems?.length) {
         mode.textContent = `配置有 ${data.problems.length} 处问题，修好后再保存`;
     } else {
         mode.textContent = '保存后立即热重载进程表与通知目标；监听、认证与各子系统改动需要重启';
     }
+    const reason = data.writable ? '' : (data.readonly_reason || '保存配置的开关没有打开');
+    notice.textContent = reason ? `只读原因：${reason}` : '';
+    show(notice, Boolean(reason));
     updateSaveButton();
 }
 
@@ -161,20 +167,28 @@ function renderSection() {
 function markDirty() {
     store.dirty = true;
     updateSaveButton();
-    $('settings-mode').textContent = '有未保存的改动';
+    // 只读时顶栏留给渲染阶段的说明，改动不该把「为什么存不了」盖掉。
+    if (canWrite()) $('settings-mode').textContent = '有未保存的改动';
 }
 
 function updateSaveButton() {
     const button = $('settings-save');
+    const blocked = blockedHint();
     if (store.section === 'raw') {
         // 原文分区没有「改动」信号（textarea 的 input 只更新草稿），
         // 顶栏保存直接按原文提交，省得在两个按钮之间找。
         button.disabled = !canWrite();
-        button.title = '保存原始 TOML';
+        button.title = blocked || '保存原始 TOML';
         return;
     }
     button.disabled = !canWrite() || !store.dirty;
-    button.title = '';
+    button.title = blocked || '';
+}
+
+/// 按钮为什么按不动：把服务端给的只读原因原样挂在 title 上。
+function blockedHint() {
+    if (canWrite()) return '';
+    return store.data?.readonly_reason || '设置页当前只读';
 }
 
 function canWrite() {
@@ -240,7 +254,10 @@ async function check() {
 async function save() {
     if (store.section === 'raw') return saveRaw($('settings-save'));
     const button = $('settings-save');
-    if (!canWrite()) return;
+    if (!canWrite()) {
+        toast(blockedHint(), 'error');
+        return;
+    }
     busy(button, true);
     try {
         const result = await api('PUT', '/config', payload());
@@ -259,7 +276,10 @@ async function save() {
 }
 
 async function saveRaw(button = $('settings-raw-save')) {
-    if (!canWrite()) return;
+    if (!canWrite()) {
+        toast(blockedHint(), 'error');
+        return;
+    }
     const raw = $('settings-raw-body').value;
     if (raw === store.raw) {
         toast('内容没有变化');

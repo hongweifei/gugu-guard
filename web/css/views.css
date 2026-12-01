@@ -1436,6 +1436,20 @@
     padding-bottom: 16px;
 }
 
+/* 只读告示：保存按钮为什么点不动、要改哪个开关才能点，都写在这里。 */
+.settings-readonly {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--warn);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    color: var(--fg-2);
+    font-size: .78rem;
+    line-height: 1.65;
+    max-width: 96ch;
+}
+
 .settings-nav {
     display: flex;
     flex-direction: column;

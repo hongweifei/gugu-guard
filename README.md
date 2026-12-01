@@ -193,6 +193,7 @@ curl -X POST http://localhost:9090/api/v1/reload
 gugu run                          # 启动守护进程 (前台)
 gugu daemon start                 # 后台启动守护进程 (分离运行，日志进文件)
 gugu daemon stop                  # 优雅停止守护进程 (停子进程 → 关服务 → 清 pid)
+gugu daemon restart               # 重启守护进程 (先优雅停止，再由继任进程接管)
 gugu status                       # 查看所有进程状态
 gugu list                         # 列出已配置进程
 gugu nodes                        # 列出中心节点纳管的节点与在线状态
@@ -397,6 +398,7 @@ gugu add frontend -x "bun run dev" \
 | DELETE | `/api/v1/agent/exec/terminal/{id}` | 释放终端句柄 |
 | POST | `/api/v1/reload` | 重新加载配置 |
 | POST | `/api/v1/shutdown` | 优雅停止守护进程（先停所有子进程） |
+| POST | `/api/v1/restart` | 重启守护进程（先优雅停止，再拉起继任进程）；与保存配置共用写门槛，坏配置直接 400 |
 | WS | `/api/v1/ws` | 实时状态推送 |
 
 > 设置 `api_key` 后，所有 API 请求需携带 `Authorization: Bearer <key>` 请求头，WebSocket 连接需添加 `?token=<key>` 查询参数。
@@ -651,12 +653,15 @@ flowchart TB
     S --> A["热重载进程表与通知目标"]
     W --> A
     A --> D["返回 restart 清单<br/>面板逐条列出要重启的段"]
+    D --> R["顶栏「重启守护进程」<br/>POST /restart → 优雅停止 → 拉起继任进程"]
 ```
 
 - **校验与保存同一套判断** — `AppConfig::problems()` 检查字段取值、agent 定义（启用却没有定义、命令为空、环境变量键非法）、证书与自更新段、每个进程的配置、依赖环与未知键。设置页的「校验」按钮调 `/config/validate`，保存前后端再算一遍，不通过就返回 400 与逐条原因，磁盘保持原样
 - **结构化保存只写两段** — 请求体是 `{daemon, nodes}`。服务端先读盘取基线，把这两段覆盖上去再写回，进程表始终以磁盘为准。这样设置页的草稿不会把进程视图或 `gugu add` 的改动覆盖回去；进程的增删改继续走进程视图与 CLI
 - **保存即热重载** — 写盘后立刻把新配置推给运行态，进程表与通知目标立即生效，返回结果里 `reloaded` 表示运行态是否跟上。节点表与各子系统在启动时构建，改动按重启清单处理
-- **重启清单** — `restart_fields()` 拿新配置与启动快照逐段比对（`daemon.web`、`daemon.api_key`、`daemon.node_name`、`daemon.pid_file`、`daemon.log_dir`、`daemon.agent`、`daemon.webstack`、`daemon.dbstack`、`daemon.certs`、`daemon.update`、`nodes`），返回变化过的段与可读名称。面板在保存结论里逐条列出「重启后生效：<名称>」，并给出重启方式。面板不提供「重启守护进程」按钮：没有服务管理器时重启会丢进程，交给服务管理器或手工执行更稳妥
+- **重启清单** — `restart_fields()` 拿新配置与启动快照逐段比对（`daemon.web`、`daemon.api_key`、`daemon.node_name`、`daemon.pid_file`、`daemon.log_dir`、`daemon.agent`、`daemon.webstack`、`daemon.dbstack`、`daemon.certs`、`daemon.update`、`nodes`），返回变化过的段与可读名称。面板在保存结论里逐条列出「重启后生效：<名称>」，并在报告底部给出重启入口
+- **面板内重启** — 顶栏的「重启守护进程」调 `POST /api/v1/restart`：守护进程先优雅停止所有受管子进程，再按启动形态把自己接回来。手动 `gugu run` 启动时由继任进程重新执行 `run -c <配置>`；Windows 服务由继任进程等服务状态变为 STOPPED 后 `sc start`；systemd 单元由继任进程执行 `systemctl restart`。继任进程以独立进程组、不继承句柄的方式启动，旧进程退出不会带走它；每一步写进日志目录的 `relaunch.log`。面板在重启期间显示「重启中…」，恢复后整页刷新，各视图与实时连接一并重建
+- **重启的门槛与预检** — 重启与保存配置共用 `daemon.web.config_write` 这道门槛：能改配置的人才能让服务停一下。请求到达时服务端先按磁盘重新加载配置，解析失败或有校验问题直接 400 并说明「重启会起不来」，不会先停掉再起不来。命令行的 `gugu daemon restart` 走同一个端点，发送后等待端口恢复
 - **原始 TOML 留底** — 「原始 TOML」分区是全文编辑器，适合写注释、调顺序或改表单没覆盖的段。保存前先解析，失败直接拒绝且不动文件；写入成功后留一份 `<配置文件名>.bak`。这个分区的顶栏保存与下方「保存原文」等价，不必在两个按钮之间找
 - **保形写回** — 结构化保存经 `toml_edit` 按原底稿合并：注释、键顺序与多行数组格式都保留，只改实际变动的值，同值保存前后文件逐行一致。表单展开的是 `[daemon]` 与 `[[nodes]]` 的已改字段，其余段落原样留在文件里
 - **对象卡片** — 从节点、Web 服务实例、数据库实例、证书条目与 ACME 订单都是对象数组：一张卡片对应一项，「添加」「删除」即时增删，标识改动同步到卡片标题。实例的必填项（标识、证书路径）留空时保留空串，由服务端校验报出可读原因，避免反序列化失败盖住真正的问题

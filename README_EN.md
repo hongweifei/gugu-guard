@@ -188,6 +188,7 @@ curl -X POST http://localhost:9090/api/v1/reload
 gugu run                          # Start the daemon (foreground)
 gugu daemon start                 # Start detached in background (logs to file)
 gugu daemon stop                  # Graceful stop (children → server → pid file)
+gugu daemon restart               # Restart (graceful stop, then a successor takes over)
 gugu status                       # Show process status
 gugu list                         # List configured processes
 gugu nodes                        # List managed nodes with online state
@@ -367,6 +368,7 @@ cgroup v2 hard limits on Linux and Job Object limits on Windows (see
 | POST | `/api/v1/dbstack/{name}/restore` | Overwrite the database with a backup `{file}` (requires the write switch; Redis answers 400 with manual steps) |
 | POST | `/api/v1/reload` | Reload config |
 | POST | `/api/v1/shutdown` | Graceful daemon shutdown (stops all children first) |
+| POST | `/api/v1/restart` | Restart the daemon (graceful stop, then a successor process); shares the config write gate, and refuses a broken config with 400 |
 | WS | `/api/v1/ws` | Real-time status |
 
 > When `api_key` is set, all API requests require the `Authorization: Bearer <key>` header. WebSocket connections require `?token=<key>` query parameter.
@@ -699,12 +701,15 @@ flowchart TB
     S --> A["Hot reload process table and notification targets"]
     W --> A
     A --> D["restart list<br/>panel names each section that needs a restart"]
+    D --> R["Restart daemon in the top bar<br/>POST /restart → graceful stop → successor process"]
 ```
 
 - **One validation for both paths** — `AppConfig::problems()` checks field values, agent definitions (enabled with no definition, empty command, illegal env keys), certificate and self-update sections, every process, dependency cycles and unknown keys. The panel's **Validate** button calls `/config/validate`; save recomputes the same list and refuses with 400 plus every reason, leaving the file untouched
 - **Structured saves write two sections** — the body is `{daemon, nodes}`. The server reads the file as the baseline, replaces those two sections and writes back, so the process table always stays as it is on disk. A settings draft therefore cannot overwrite edits made in the process view or through `gugu add`
 - **Save hot-reloads** — the new config is pushed to the runtime right after the write, so the process table and notification targets take effect immediately; `reloaded` reports whether the runtime kept up. The node table and the subsystems are built at boot, so their changes go through the restart list
-- **Restart list** — `restart_fields()` compares the saved config with the boot snapshot section by section (`daemon.web`, `daemon.api_key`, `daemon.node_name`, `daemon.pid_file`, `daemon.log_dir`, `daemon.agent`, `daemon.webstack`, `daemon.dbstack`, `daemon.certs`, `daemon.update`, `nodes`) and returns the changed ones with readable names. The panel lists each as "takes effect after restart" together with how to restart. There is no restart button: without a service manager a restart would drop the daemon
+- **Restart list** — `restart_fields()` compares the saved config with the boot snapshot section by section (`daemon.web`, `daemon.api_key`, `daemon.node_name`, `daemon.pid_file`, `daemon.log_dir`, `daemon.agent`, `daemon.webstack`, `daemon.dbstack`, `daemon.certs`, `daemon.update`, `nodes`) and returns the changed ones with readable names. The panel lists each as "takes effect after restart" and puts the restart entry point at the end of the report
+- **Restart from the panel** — the top-bar **Restart daemon** button calls `POST /api/v1/restart`: the daemon gracefully stops every managed child, then brings itself back according to how it was started. Under `gugu run` the successor re-executes `run -c <config>`; under a Windows service the successor waits for the service state to reach STOPPED and runs `sc start`; for a systemd unit it runs `systemctl restart`. The successor starts in its own process group without inherited handles, so the old process exiting does not take it down; every step goes to `relaunch.log` in the log directory. The button shows "restarting…" while the daemon is down, and the page reloads once the service is back, rebuilding every view and the live connection
+- **Same gate, up-front check** — restarting shares the `daemon.web.config_write` gate with saving: whoever may edit the config may take the service down briefly. The server re-reads the file on request, and refuses with 400 — explaining that a restart would not come back up — when it fails to parse or has validation problems. `gugu daemon restart` uses the same endpoint and waits for the port to answer again
 - **Raw TOML is kept** — the raw editor is for comments, ordering and sections the form does not cover. It parses before writing, refuses broken text without touching the file, and keeps `<config file>.bak` after a successful write. The top-bar Save in this section is the same action as **Save raw text**
 - **Shape-preserving writes** — structured saves merge through `toml_edit` against the original document: comments, key order and multi-line arrays survive, only changed values are touched, and saving identical values leaves the file byte-for-byte identical. Only the edited `[daemon]` and `[[nodes]]` fields are expanded; every other section stays as it is
 - **Object cards** — worker nodes, web server instances, database instances, certificate entries and ACME orders are object arrays: one card per entry, add and remove immediately, and a renamed identifier follows the card title. Required fields (identifiers, certificate paths) keep an empty string when cleared, so the server reports a readable reason instead of failing deserialization

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 守护进程重启
+
+- **面板内重启** — 设置页顶栏新增「重启守护进程」：`POST /api/v1/restart` 让守护进程先优雅停止所有受管子进程，再按启动形态把自己接回来。按钮在重启期间显示「重启中…」，进程恢复后整页刷新，各视图与实时连接一并重建
+- **三种托管形态各自接管** — 手动 `gugu run` 启动时，继任进程重新执行 `run -c <配置>`；Windows 服务由继任进程等服务状态变成 STOPPED 后 `sc start`；systemd 单元由继任进程执行 `systemctl restart`。形态由 CLI 判定（`--mode service` 或 `INVOCATION_ID`），Web 层不感知托管细节
+- **继任进程独立存活** — 端口只有等旧进程退出才会释放，因此拉起动作交给一个隐藏子命令 `__relaunch`：它等旧 PID 退出（60 秒上限）再接管。启动方式为独立进程组、不继承句柄，旧进程退出不会带走它；三种形态的每一步都写进日志目录的 `relaunch.log`
+- **同一道门槛与预检** — 重启复用保存配置的 `daemon.web.config_write` 门槛：能改配置的人才能让服务停一下。请求到达时先按磁盘重新加载配置，解析失败或有校验问题直接 400 并说明「重启会起不来」，不会先停掉再起不来
+- **命令行** — 新增 `gugu daemon restart`，走同一个端点并等待端口恢复；`POST /api/v1/restart` 记 `daemon.restart` 审计
+- **测试** — `crates/server/tests/restart.rs` 四个用例（信号送达、门槛拦截、坏配置拒绝、未接线回 501）
+
 ### Web 服务视图
 
 - **通配 include 零匹配不再报警** — `include streams-enabled/*.conf` 指向空目录时，nginx 自己静默通过，解析器此前会记一条「没有匹配到文件」并把实例标成「读取配置失败」。现在与 nginx 行为一致：通配符零匹配不产生提示，非通配 include 指向不存在的文件才记一条
@@ -19,7 +28,7 @@
 - **保存后按钮状态收口** — 保存成功后按「有没有新改动」重新判定可用性，改动后与新增卡片后都能正常保存
 - **只写管理段** — 结构化保存的请求体是 `{daemon, nodes}`，服务端读盘取基线、覆盖这两段后写回，进程表以磁盘为准。设置页的草稿不会把进程视图与 `gugu add` 的改动覆盖回去
 - **保存前校验** — `AppConfig::problems()` 汇总字段取值、agent 定义（启用却无定义、命令为空、环境变量键非法）、证书与自更新段、逐进程配置、依赖环与未知键；`POST /api/v1/config/validate` 只给结论不写盘，保存前后端再算一遍，不通过返回 400 与逐条原因
-- **保存即热重载** — 写盘后立刻把新配置推给运行态，进程表与通知目标立即生效；`AppConfig::restart_fields()` 拿新配置与启动快照逐段比对，返回 `restart` 清单（`daemon.web` / `api_key` / `node_name` / `pid_file` / `log_dir` / `agent` / `webstack` / `dbstack` / `certs` / `update` / `nodes`），面板逐条列出「重启后生效」与重启方式。面板不提供重启按钮：没有服务管理器时重启会丢进程
+- **保存即热重载** — 写盘后立刻把新配置推给运行态，进程表与通知目标立即生效；`AppConfig::restart_fields()` 拿新配置与启动快照逐段比对，返回 `restart` 清单（`daemon.web` / `api_key` / `node_name` / `pid_file` / `log_dir` / `agent` / `webstack` / `dbstack` / `certs` / `update` / `nodes`），面板逐条列出「重启后生效」
 - **原文保存** — `PUT /api/v1/config/raw` 直接写文本，保留手写注释与顺序；写前先解析，失败不落盘；成功后留 `<配置文件名>.bak`
 - **保形写回** — 结构化保存经 `toml_edit` 按原底稿合并，注释、键顺序与多行数组格式保留；同值保存前后文件逐行一致
 - **解析失败可修** — `GET /api/v1/config` 在解析失败时仍返回原文（`config` 为 `null`），面板直接进原始 TOML 分区修复后保存

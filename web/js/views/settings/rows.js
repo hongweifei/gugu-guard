@@ -23,10 +23,12 @@ export function renderAgents(container, draft, onEdit) {
         save(next);
         return next;
     };
+    // 卡片画在独立容器里：paint 只替换卡片，添加按钮留在外面。
+    const list = el('div', { class: 'settings-cards' });
     const paint = () => {
-        container.replaceChildren(...entries().map((entry, index) => agentCard(entry, index, edit, paint)));
+        list.replaceChildren(...entries().map((entry, index) => agentCard(entry, index, edit, paint)));
         if (!entries().length) {
-            container.append(el('p', {
+            list.append(el('p', {
                 class: 'settings-empty',
                 text: '还没有 agent 定义。至少登记一个，才能在 agent 视图里新建会话。',
             }));
@@ -39,9 +41,9 @@ export function renderAgents(container, draft, onEdit) {
         onclick: () => {
             save([...entries(), { name: '', command: '', args: [], env: {}, label: null, cwd: null }]);
             paint();
-            container.querySelector('.settings-card:last-of-type input')?.focus();
+            list.querySelector('.settings-card:last-of-type input')?.focus();
         },
-    }));
+    }), list);
     paint();
 }
 
@@ -211,73 +213,4 @@ function envEditor(entry, index, edit) {
     );
     paint(Object.entries(entry.env || {}));
     return box;
-}
-
-/// 从节点：名称、显示名、地址与中心节点访问它的 Key。
-export function renderNodes(container, draft, onEdit) {
-    const nodes = () => pick(draft, 'nodes') || [];
-    const save = (next) => {
-        put(draft, 'nodes', next);
-        onEdit();
-    };
-    const edit = (mutate) => {
-        const next = nodes().map((node) => ({ ...node }));
-        mutate(next);
-        save(next);
-    };
-    const paint = () => {
-        container.replaceChildren(...nodes().map((node, index) => nodeCard(node, index, edit, paint)));
-        if (!nodes().length) {
-            container.append(el('p', { class: 'settings-empty', text: '只有本机。添加后可以在节点选择器里切换过去。' }));
-        }
-    };
-    container.append(el('button', {
-        type: 'button',
-        class: 'btn btn-sm settings-add',
-        text: '添加从节点',
-        onclick: () => {
-            save([...nodes(), { name: '', label: null, url: '', api_key: null }]);
-            paint();
-        },
-    }));
-    paint();
-}
-
-function nodeCard(node, index, edit, paint) {
-    const card = el('div', { class: 'settings-card' });
-    const head = el('div', { class: 'settings-card-head' }, [
-        el('span', { class: 'settings-card-title', text: node.name || `节点 ${index + 1}` }),
-        el('button', {
-            type: 'button',
-            class: 'btn btn-sm',
-            text: '删除',
-            onclick: () => {
-                edit((next) => next.splice(index, 1));
-                paint();
-            },
-        }),
-    ]);
-    card.append(head);
-    const bind = (path, label, placeholder, secret = false) => {
-        const input = el('input', {
-            type: secret ? 'password' : 'text',
-            class: 'settings-input mono',
-            value: pick(node, path) ?? '',
-            placeholder,
-            autocomplete: 'off',
-            spellcheck: 'false',
-        });
-        input.addEventListener('input', () => {
-            edit((next) => put(next[index], path, input.value.trim() === '' ? null : input.value));
-            if (path === 'name') head.querySelector('.settings-card-title').textContent = input.value || `节点 ${index + 1}`;
-        });
-        return el('div', { class: 'settings-field' }, [el('span', { class: 'settings-label', text: label }), input]);
-    };
-    card.append(el('div', { class: 'settings-grid' }, [
-        bind('name', '标识', 'web1'),
-        bind('label', '显示名', '可选'),
-        bind('url', '地址', 'http://127.0.0.1:9091'),
-        bind('api_key', '访问 Key', '从节点配置的 daemon.api_key', true),
-    ]));
-    return card;
 }

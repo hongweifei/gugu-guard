@@ -148,14 +148,191 @@ export const SECTIONS = [
                 options: POLICIES,
                 hint: '完全允许默认不在列表里；加进来后创建会话时才能选',
             },
-            { path: 'daemon.agent.agents', label: 'agent 定义', type: 'agents' },
         ],
     },
     {
         key: 'nodes',
         title: '从节点',
         sub: '中心节点纳管的其它机器',
-        fields: [{ path: 'nodes', label: '节点表', type: 'nodes' }],
+        cards: [
+            {
+                path: 'nodes',
+                title: '节点',
+                addLabel: '添加从节点',
+                empty: '只有本机。添加后可以在节点选择器里切换过去。',
+                make: { name: '', label: null, url: '', api_key: null },
+                fields: [
+                    { path: 'name', label: '标识', placeholder: 'web1' },
+                    { path: 'label', label: '显示名', placeholder: '可选' },
+                    { path: 'url', label: '地址', placeholder: 'http://127.0.0.1:9091' },
+                    {
+                        path: 'api_key',
+                        label: '访问 Key',
+                        type: 'password',
+                        placeholder: '从节点配置的 daemon.api_key',
+                        hint: '只保存在中心节点配置里，接口不回显',
+                    },
+                ],
+            },
+        ],
+    },
+    {
+        key: 'webstack',
+        title: 'Web 服务',
+        sub: 'nginx / OpenResty / Caddy：实例登记与写开关',
+        fields: [
+            {
+                path: 'daemon.webstack.write',
+                label: '允许重载与改配置',
+                type: 'switch',
+                hint: '关闭时仍可查看实例、站点与跑校验；开启后对外监听必须配置 API Key',
+            },
+        ],
+        cards: [
+            {
+                path: 'daemon.webstack.instances',
+                title: '实例',
+                addLabel: '添加实例',
+                empty: '没有登记实例：按常见安装位置与 PATH 自动发现，只读能力零配置可用。',
+                make: { name: '', kind: null, binary: null, config: null, admin: null },
+                fields: [
+                    { path: 'name', label: '标识', placeholder: 'main', keepEmpty: true },
+                    {
+                        path: 'kind',
+                        label: '引擎',
+                        placeholder: 'nginx / openresty / caddy',
+                        hint: '留空按二进制文件名推断',
+                    },
+                    { path: 'binary', label: '可执行文件', placeholder: '相对路径按配置文件所在目录解析' },
+                    { path: 'config', label: '主配置', placeholder: 'conf/nginx.conf' },
+                    { path: 'admin', label: '管理接口', placeholder: 'http://127.0.0.1:2019', hint: '仅 Caddy 使用' },
+                ],
+            },
+        ],
+    },
+    {
+        key: 'dbstack',
+        title: '数据库',
+        sub: 'MySQL / MariaDB / PostgreSQL / Redis / SQLite：实例登记、备份与写开关',
+        fields: [
+            {
+                path: 'daemon.dbstack.write',
+                label: '允许改配置与恢复',
+                type: 'switch',
+                hint: '关闭时巡检、只读查询与备份照常可用',
+            },
+            {
+                path: 'daemon.dbstack.backup_dir',
+                label: '备份目录',
+                type: 'text',
+                hint: '相对路径按配置文件所在目录解析；留空用 backups/db',
+            },
+            { path: 'daemon.dbstack.keep', label: '每个实例保留份数', type: 'number', hint: '超出时删最旧的' },
+        ],
+        cards: [
+            {
+                path: 'daemon.dbstack.instances',
+                title: '实例',
+                addLabel: '添加实例',
+                empty: '没有登记实例：按常见安装位置与 PATH 自动发现。',
+                make: {
+                    name: '',
+                    kind: null,
+                    binary: null,
+                    config: null,
+                    datadir: null,
+                    port: null,
+                    socket: null,
+                    host: null,
+                    user: null,
+                    password_env: null,
+                    database: null,
+                    process: null,
+                },
+                fields: [
+                    { path: 'name', label: '标识', placeholder: 'main', keepEmpty: true },
+                    {
+                        path: 'kind',
+                        label: '引擎',
+                        placeholder: 'mysql / mariadb / postgres / redis / sqlite',
+                        hint: '留空按二进制或配置文件名推断',
+                    },
+                    { path: 'binary', label: '可执行文件', placeholder: 'mysqld' },
+                    { path: 'config', label: '主配置', placeholder: 'my.ini' },
+                    { path: 'datadir', label: '数据目录', placeholder: '用于判断 PID 与磁盘占用' },
+                    { path: 'port', label: '端口', type: 'number', hint: '缺省取配置里的值，再退回引擎默认端口' },
+                    { path: 'socket', label: '套接字', placeholder: '/run/mysqld/mysqld.sock' },
+                    { path: 'host', label: '连接主机', placeholder: '127.0.0.1' },
+                    { path: 'user', label: '连接用户', placeholder: 'root' },
+                    {
+                        path: 'password_env',
+                        label: '口令环境变量',
+                        placeholder: 'MYSQL_PWD',
+                        hint: '只写变量名，口令本身不进配置',
+                    },
+                    { path: 'database', label: '默认库', placeholder: 'SQLite 填数据库文件路径' },
+                    { path: 'process', label: '关联进程', placeholder: '受管进程名，用于面板启停' },
+                ],
+            },
+        ],
+    },
+    {
+        key: 'certs',
+        title: '证书',
+        sub: '巡检阈值、显式登记的证书与 ACME 订单',
+        fields: [
+            {
+                path: 'daemon.certs.warn_days',
+                label: '到期提前提醒（天）',
+                type: 'number',
+                hint: '剩余天数不高于它就标黄',
+            },
+            { path: 'daemon.certs.acme.enabled', label: '自动续期', type: 'switch', hint: '签发命令不受这一项限制' },
+            {
+                path: 'daemon.certs.acme.directory',
+                label: 'ACME 目录',
+                type: 'text',
+                hint: '留空用 Let\'s Encrypt 生产环境；测试可填 staging 地址',
+            },
+            { path: 'daemon.certs.acme.contact', label: '联系地址', type: 'text', placeholder: 'mailto:ops@example.com' },
+            { path: 'daemon.certs.acme.state_dir', label: '账户目录', type: 'text', hint: '留空用 certs/acme' },
+            {
+                path: 'daemon.certs.acme.webroot',
+                label: '挑战目录',
+                type: 'text',
+                hint: 'HTTP-01 挑战文件写在这里，需能被站点的 /.well-known/acme-challenge/ 提供',
+            },
+            { path: 'daemon.certs.acme.renew_days', label: '续期阈值（天）', type: 'number' },
+        ],
+        cards: [
+            {
+                path: 'daemon.certs.entries',
+                title: '证书',
+                addLabel: '登记证书',
+                empty: '没有显式登记：Web 服务配置里引用的证书仍会巡检。',
+                make: { name: '', cert: '', key: null, hosts: [] },
+                fields: [
+                    { path: 'name', label: '标识', placeholder: 'site', keepEmpty: true },
+                    { path: 'cert', label: '证书文件', placeholder: 'certs/site.pem', keepEmpty: true },
+                    { path: 'key', label: '私钥文件', placeholder: '用于核对配对；留空跳过' },
+                    { path: 'hosts', label: '覆盖域名', type: 'list', hint: '留空跳过覆盖判断' },
+                ],
+            },
+            {
+                path: 'daemon.certs.acme.orders',
+                title: '订单',
+                addLabel: '添加订单',
+                empty: '没有 ACME 订单。',
+                make: { name: '', domains: [], cert: '', key: '', webroot: null },
+                fields: [
+                    { path: 'name', label: '标识', placeholder: 'site', keepEmpty: true },
+                    { path: 'domains', label: '域名', type: 'list', hint: '每个域名一行' },
+                    { path: 'cert', label: '证书输出', placeholder: 'certs/site.pem', keepEmpty: true },
+                    { path: 'key', label: '私钥输出', placeholder: 'certs/site.key', keepEmpty: true },
+                    { path: 'webroot', label: '挑战目录', placeholder: '留空用 daemon.certs.acme.webroot' },
+                ],
+            },
+        ],
     },
     {
         key: 'update',
@@ -193,10 +370,10 @@ export const SECTIONS = [
     },
 ];
 
-/// 渲染一个分区的通用字段；行编辑器（agent 定义、节点表）由调用方补。
+/// 渲染一个分区的通用字段；行编辑器（agent 定义、对象卡片）由调用方补。
 export function renderFields(container, fields, draft, onEdit) {
     for (const field of fields) {
-        if (field.type === 'agents' || field.type === 'nodes') continue;
+        if (field.type === 'agents') continue;
         container.append(fieldNode(field, draft, onEdit));
     }
 }
@@ -233,7 +410,9 @@ function controlNode(field, draft, onEdit) {
             });
         default:
             return inputNode('text', value ?? '', (text) => {
-                put(draft, field.path, text === '' ? null : text);
+                // 必填字符串（实例名、证书路径）保留空串，交给服务端校验报出可读原因；
+                // 其余空值写 null，表示这一项没配置。
+                put(draft, field.path, text === '' && !field.keepEmpty ? null : text);
                 onEdit();
             });
     }

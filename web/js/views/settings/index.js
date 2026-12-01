@@ -8,7 +8,8 @@ import { api } from '../../core/api.js';
 import { reportError } from '../../ui/report.js';
 import { toast } from '../../ui/toast.js';
 import { SECTIONS, pick, put, renderFields } from './fields.js';
-import { renderAgents, renderNodes } from './rows.js';
+import { renderAgents } from './rows.js';
+import { renderCards } from './cards.js';
 
 const store = {
     data: null,
@@ -142,16 +143,17 @@ function renderSection() {
         el('p', { class: 'settings-sub', text: section.sub }),
     );
     const grid = el('div', { class: 'settings-grid settings-grid-form' });
-    renderFields(grid, section.fields, store.draft, markDirty);
+    renderFields(grid, section.fields || [], store.draft, markDirty);
     form.append(grid);
     if (section.key === 'agent') {
         const box = el('div', { class: 'settings-agents' });
         renderAgents(box, store.draft, markDirty);
         form.append(box);
     }
-    if (section.key === 'nodes') {
-        const box = el('div', { class: 'settings-nodes' });
-        renderNodes(box, store.draft, markDirty);
+    // 对象数组（从节点、实例、证书、订单）各自一张卡片，字段表由分区声明。
+    for (const list of section.cards || []) {
+        const box = el('div', { class: 'settings-cards-box' });
+        renderCards(box, list, store.draft, markDirty);
         form.append(box);
     }
 }
@@ -164,10 +166,15 @@ function markDirty() {
 
 function updateSaveButton() {
     const button = $('settings-save');
-    const raw = store.section === 'raw';
-    // 原文分区按整份文本保存，顶栏的结构化保存在这里没有意义。
-    button.disabled = raw || !canWrite() || !store.dirty;
-    button.title = raw ? '原始 TOML 用下方的「保存原文」' : '';
+    if (store.section === 'raw') {
+        // 原文分区没有「改动」信号（textarea 的 input 只更新草稿），
+        // 顶栏保存直接按原文提交，省得在两个按钮之间找。
+        button.disabled = !canWrite();
+        button.title = '保存原始 TOML';
+        return;
+    }
+    button.disabled = !canWrite() || !store.dirty;
+    button.title = '';
 }
 
 function canWrite() {
@@ -179,6 +186,9 @@ function payload() {
     const daemon = clone(store.draft.daemon || {});
     cleanList(daemon, 'web.cors_origins');
     cleanList(daemon, 'web.fs_roots');
+    // 卡片里的列表是逐行输入的，空行在提交时去掉。
+    cleanEntries(daemon, 'certs.entries', 'hosts');
+    cleanEntries(daemon, 'certs.acme.orders', 'domains');
     const agents = pick(daemon, 'agent.agents');
     if (Array.isArray(agents)) {
         put(daemon, 'agent.agents', agents.map((entry) => ({
@@ -200,6 +210,16 @@ function cleanList(daemon, path) {
     put(daemon, path, values.map((item) => String(item).trim()).filter(Boolean));
 }
 
+/// 对象数组里的一列字符串：去空白、丢空行。
+function cleanEntries(daemon, path, field) {
+    const entries = pick(daemon, path);
+    if (!Array.isArray(entries)) return;
+    put(daemon, path, entries.map((entry) => ({
+        ...entry,
+        [field]: (entry[field] || []).map((value) => String(value).trim()).filter(Boolean),
+    })));
+}
+
 async function check() {
     if (!store.draft) return;
     const button = $('settings-check');
@@ -218,6 +238,7 @@ async function check() {
 }
 
 async function save() {
+    if (store.section === 'raw') return saveRaw($('settings-save'));
     const button = $('settings-save');
     if (!canWrite()) return;
     busy(button, true);
@@ -232,11 +253,12 @@ async function save() {
         renderProblems([error.message], []);
     } finally {
         busy(button, false);
+        // busy 会无条件启用按钮，保存成功后要按「有没有改动」重新落定。
+        updateSaveButton();
     }
 }
 
-async function saveRaw() {
-    const button = $('settings-raw-save');
+async function saveRaw(button = $('settings-raw-save')) {
     if (!canWrite()) return;
     const raw = $('settings-raw-body').value;
     if (raw === store.raw) {

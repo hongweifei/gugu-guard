@@ -1634,10 +1634,15 @@
 
 .settings-list,
 .settings-agents,
-.settings-nodes {
+.settings-cards-box,
+.settings-cards {
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+.settings-cards-box {
+    margin-top: 20px;
 }
 
 .settings-list-rows {

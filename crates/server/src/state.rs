@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gugu_core::audit::AuditStore;
 use gugu_core::cert::CertConfig;
-use gugu_core::config::{AgentConfig, NodeConfig};
+use gugu_core::config::{AgentConfig, AppConfig, NodeConfig};
 use gugu_core::dbstack::{DbStack, DbStackConfig};
 use gugu_core::fs::Scope;
 use gugu_core::manager::SharedManager;
@@ -66,6 +66,10 @@ pub struct AppState {
     pub agent: Arc<AgentRuntime>,
     /// agent 在节点上执行命令时的终端表；从节点端点也用它。
     pub agent_terminals: Arc<TerminalTable>,
+    /// 配置文件路径；进程未绑定配置文件时为 None。
+    pub config_path: Option<PathBuf>,
+    /// 启动时的声明态配置，设置页据此判断哪些改动要重启才生效。
+    pub boot_config: Arc<AppConfig>,
 }
 
 impl AppState {
@@ -96,6 +100,8 @@ impl AppState {
                 Arc::new(NodeRegistry::local_only()),
             )),
             agent_terminals,
+            config_path: None,
+            boot_config: Arc::new(AppConfig::default()),
         }
     }
 
@@ -204,6 +210,17 @@ impl AppState {
         self
     }
 
+    /// 注入配置文件路径与启动时的声明态配置。
+    ///
+    /// 设置在启动时一次性构建的能力（监听、认证、文件作用域、各子系统）无法热改，
+    /// 设置页用这份快照算出「保存后仍需重启」的段。
+    #[must_use]
+    pub fn with_config(mut self, path: Option<PathBuf>, settings: &AppConfig) -> Self {
+        self.config_path = path;
+        self.boot_config = Arc::new(settings.clone());
+        self
+    }
+
     /// 注入 agent 配置与会话目录。
     ///
     /// 文件作用域、审计与节点表从当前状态取，因此要在 [`AppState::with_fs`]、
@@ -225,7 +242,6 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gugu_core::config::AppConfig;
 
     fn node(name: &str, url: &str, key: Option<&str>) -> NodeConfig {
         NodeConfig {

@@ -133,6 +133,18 @@ pub const ACTION_ROUTES: &[ActionRoute] = &[
         label: "停止守护进程",
     },
     ActionRoute {
+        method: "PUT",
+        segments: &[Seg::Lit("config")],
+        code: "daemon.config.write",
+        label: "保存配置",
+    },
+    ActionRoute {
+        method: "PUT",
+        segments: &[Seg::Lit("config"), Seg::Lit("raw")],
+        code: "daemon.config.write",
+        label: "保存配置",
+    },
+    ActionRoute {
         method: "POST",
         segments: &[Seg::Lit("fs"), Seg::Lit("upload")],
         code: "fs.upload",
@@ -707,6 +719,13 @@ mod tests {
                 Some("api"),
             ),
             (Method::POST, "/api/v1/reload", "config.reload", None),
+            (Method::PUT, "/api/v1/config", "daemon.config.write", None),
+            (
+                Method::PUT,
+                "/api/v1/config/raw",
+                "daemon.config.write",
+                None,
+            ),
             (Method::POST, "/api/v1/shutdown", "daemon.shutdown", None),
             (Method::POST, "/api/v1/unknown", "http.write", None),
         ];

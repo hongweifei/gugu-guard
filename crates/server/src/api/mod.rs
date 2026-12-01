@@ -6,6 +6,7 @@ mod agent;
 mod audit;
 mod auth;
 mod cert;
+mod config;
 mod daemon;
 mod dbstack;
 mod error;
@@ -20,7 +21,7 @@ mod update;
 pub mod webstack;
 
 use axum::{
-    routing::{get, post},
+    routing::{get, post, put},
     Router,
 };
 
@@ -94,6 +95,9 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/reload", post(daemon::reload_config))
         .route("/api/v1/shutdown", post(daemon::shutdown))
+        .route("/api/v1/config", get(config::show).put(config::save))
+        .route("/api/v1/config/raw", put(config::save_raw))
+        .route("/api/v1/config/validate", post(config::check))
         .route("/api/v1/audit", get(audit::list_audit))
         .route("/api/v1/audit/actions", get(audit::list_actions))
         .merge(fs::routes())

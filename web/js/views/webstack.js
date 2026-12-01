@@ -87,7 +87,7 @@ function describe(item) {
             item.listening?.length ? `端口 ${item.listening.join('、')}` : '未探到监听端口',
             `${item.site_count} 个站点`,
         ].join(' · '),
-        problem: item.problem || item.config_error || null,
+        problem: item.problem || item.config_error || item.config_warning || null,
     };
 }
 

@@ -38,6 +38,7 @@ pub(crate) fn minimal_config() -> ProcessConfig {
 }
 mod manage;
 mod nodes;
+mod panel;
 mod parse;
 mod paths;
 mod ports;

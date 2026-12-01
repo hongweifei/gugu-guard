@@ -200,7 +200,21 @@ impl AppConfig {
                 let fresh_doc = fresh.parse::<DocumentMut>().map_err(|e| {
                     crate::error::GuguError::ConfigError(format!("解析配置失败: {e}"))
                 })?;
-                write::merge_tables(base_doc.as_table_mut(), fresh_doc.as_table());
+                // 默认值合集：文件里没有、提交值又等于默认的键不写进去，
+                // 免得给模型加字段后，旧文件被一次同值保存多出一批默认行。
+                let defaults = toml::to_string_pretty(&Self::default())
+                    .map_err(|e| {
+                        crate::error::GuguError::ConfigError(format!("序列化默认配置失败: {e}"))
+                    })?
+                    .parse::<DocumentMut>()
+                    .map_err(|e| {
+                        crate::error::GuguError::ConfigError(format!("解析默认配置失败: {e}"))
+                    })?;
+                write::merge_tables(
+                    base_doc.as_table_mut(),
+                    fresh_doc.as_table(),
+                    defaults.as_table(),
+                );
                 base_doc
             }
             None => fresh

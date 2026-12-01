@@ -88,6 +88,15 @@ pub struct WebConfig {
     /// 监听非回环地址时必须配置 `api_key`，否则守护进程拒绝启动。
     #[serde(default)]
     pub terminal: bool,
+    /// 是否允许在面板里保存配置。默认开启：设置页把 `[daemon]` 与 `[[nodes]]` 搬到浏览器，
+    /// 改完直接写盘。对外监听且没有 `api_key` 时这项不生效，面板转入只读。
+    #[serde(default = "default_true")]
+    pub config_write: bool,
+}
+
+/// 多数开关的默认值；与 `#[serde(default)]` 的 false 区分开。
+fn default_true() -> bool {
+    true
 }
 
 impl Default for WebConfig {
@@ -99,6 +108,7 @@ impl Default for WebConfig {
             fs_roots: Vec::new(),
             fs_write: false,
             terminal: false,
+            config_write: true,
         }
     }
 }
@@ -118,5 +128,30 @@ impl WebConfig {
             }
         }
         Ok(())
+    }
+
+    /// 设置页保存配置的门槛：开关打开，且面板不是「对外监听又没有 API Key」。
+    ///
+    /// 返回只读原因，可写时为空。面板接口与 `gugu check` 共用这一判断，
+    /// 免得命令行说能存、面板却按键不动。
+    ///
+    /// 这一项不参与启动门槛：默认部署监听 `0.0.0.0` 又没配 Key，直接拒绝启动会
+    /// 把既有部署拦在门外。退一步只把面板转为只读，暴露面并没有变大。
+    #[must_use]
+    pub fn config_blocked(&self, api_key: Option<&str>) -> Option<String> {
+        if !self.config_write {
+            return Some(
+                "daemon.web.config_write 为 false：设置页只能查看，改配置需要手工编辑文件"
+                    .to_string(),
+            );
+        }
+        let addr = self.addr.as_deref().unwrap_or(DEFAULT_BIND_ADDR);
+        if crate::net::host_is_loopback(addr) || api_key.is_some_and(|key| !key.trim().is_empty()) {
+            return None;
+        }
+        Some(format!(
+            "监听地址 {addr} 不是回环地址且未配置 daemon.api_key：任何能访问面板的人都能改守护进程配置，\
+             因此保存被关闭。请配置 daemon.api_key（或 GUGU_API_KEY），或把 daemon.web.addr 设为 127.0.0.1。"
+        ))
     }
 }

@@ -98,6 +98,49 @@ command = "old"
         assert!(!out.contains("processes.gone"), "已删除进程应移除");
         assert!(!out.contains("command = \"old\""), "已删除进程内容不应残留");
     }
+
+    /// 给模型加带默认值的新字段之后，旧文件同值保存不该多出这些行。
+    #[test]
+    fn save_leaves_defaulted_fields_out_of_an_old_file() {
+        let dir = crate::tests::support::tempdir();
+        let path = dir.path().join("gugu.toml");
+        std::fs::write(
+            &path,
+            "[daemon]\nnode_name = \"旧文件\"\n\n[daemon.web]\naddr = \"127.0.0.1\"\nport = 9090\n",
+        )
+        .unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+
+        // 磁盘上没有 config_write，加载后取默认值 true；原样保存。
+        let config = AppConfig::load(&path).unwrap();
+        assert!(config.daemon.web.config_write, "缺省应为开启");
+        config.save(&path).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            before,
+            "默认值不该被写进旧文件"
+        );
+    }
+
+    /// 显式改过的值照常落盘，哪怕它恰好等于模型默认值。
+    #[test]
+    fn save_writes_a_value_the_user_changed_back_to_default() {
+        let dir = crate::tests::support::tempdir();
+        let path = dir.path().join("gugu.toml");
+        std::fs::write(
+            &path,
+            "[daemon]\n\n[daemon.web]\naddr = \"127.0.0.1\"\nport = 9191\n",
+        )
+        .unwrap();
+
+        let mut config = AppConfig::load(&path).unwrap();
+        config.daemon.web.port = Some(9090);
+        config.save(&path).unwrap();
+
+        let out = std::fs::read_to_string(&path).unwrap();
+        assert!(out.contains("port = 9090"), "{out}");
+    }
 }
 
 // ── server_addr ──────────────────────────────────────────────

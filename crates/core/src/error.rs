@@ -33,6 +33,9 @@ pub enum GuguError {
     Internal(String),
     #[error("文件管理处于只读模式：在 gugu.toml 里把 daemon.web.fs_write 设为 true 才能修改文件")]
     ReadOnly,
+    /// 设置页保存被拒：正文说明是哪一条门槛没过。
+    #[error("配置保存被拒：{0}")]
+    ConfigReadOnly(String),
     /// Web 服务器实例的配置或重载被拒：写开关关闭。
     #[error("Web 服务器管理处于只读模式：在 gugu.toml 里把 daemon.webstack.write 设为 true 才能重载或修改配置")]
     WebReadOnly,

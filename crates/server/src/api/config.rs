@@ -265,7 +265,9 @@ fn unavailable() -> Response {
 }
 
 /// 写配置前的门槛：可写返回 None，否则给出带原因的错误响应。
-fn writable_guard(state: &AppState) -> Option<Response> {
+///
+/// 重启守护进程走同一道门槛：能改配置的人才能让服务停一下再起来。
+pub(super) fn writable_guard(state: &AppState) -> Option<Response> {
     let reason = state.config_blocked()?;
     if state.config_path.is_none() {
         return Some(unavailable());

@@ -57,6 +57,9 @@ pub struct AppState {
     /// `POST /api/v1/shutdown` 用以请求守护进程优雅停止；
     /// 由 CLI 的 run_core 注入，测试或不接 API 的形态下为 None。
     pub shutdown_tx: Option<mpsc::Sender<()>>,
+    /// `POST /api/v1/restart` 用以请求「优雅停止后重新拉起」；
+    /// 同样由 run_core 注入，未接线时重启接口返回未启用。
+    pub restart_tx: Option<mpsc::Sender<()>>,
     /// 自更新服务；不接时更新接口返回未启用。
     pub updates: Option<Arc<UpdateService>>,
     /// 纳管的 nginx / OpenResty / Caddy 实例。
@@ -91,6 +94,7 @@ impl AppState {
             fs: Scope::default(),
             uploads: Arc::new(Uploads::default()),
             shutdown_tx: None,
+            restart_tx: None,
             updates: None,
             webstack: Arc::new(WebStack::new(&WebStackConfig::default())),
             dbstack: Arc::new(DbStack::new(&DbStackConfig::default())),
@@ -179,6 +183,13 @@ impl AppState {
     #[must_use]
     pub fn with_shutdown(mut self, shutdown_tx: Option<mpsc::Sender<()>>) -> Self {
         self.shutdown_tx = shutdown_tx;
+        self
+    }
+
+    /// 注入守护进程重启信号的发送端；不接时重启接口返回未启用。
+    #[must_use]
+    pub fn with_restart(mut self, restart_tx: Option<mpsc::Sender<()>>) -> Self {
+        self.restart_tx = restart_tx;
         self
     }
 

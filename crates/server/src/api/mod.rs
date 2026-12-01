@@ -95,6 +95,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/reload", post(daemon::reload_config))
         .route("/api/v1/shutdown", post(daemon::shutdown))
+        .route("/api/v1/restart", post(daemon::restart))
         .route("/api/v1/config", get(config::show).put(config::save))
         .route("/api/v1/config/raw", put(config::save_raw))
         .route("/api/v1/config/validate", post(config::check))

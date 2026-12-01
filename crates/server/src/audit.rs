@@ -133,6 +133,12 @@ pub const ACTION_ROUTES: &[ActionRoute] = &[
         label: "停止守护进程",
     },
     ActionRoute {
+        method: "POST",
+        segments: &[Seg::Lit("restart")],
+        code: "daemon.restart",
+        label: "重启守护进程",
+    },
+    ActionRoute {
         method: "PUT",
         segments: &[Seg::Lit("config")],
         code: "daemon.config.write",
@@ -727,6 +733,7 @@ mod tests {
                 None,
             ),
             (Method::POST, "/api/v1/shutdown", "daemon.shutdown", None),
+            (Method::POST, "/api/v1/restart", "daemon.restart", None),
             (Method::POST, "/api/v1/unknown", "http.write", None),
         ];
         for (method, path, code, target) in cases {

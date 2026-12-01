@@ -37,10 +37,10 @@ pub(crate) fn finish(result: Result<()>, message: &str) -> Response {
 /// 变体到状态码的唯一对应表。
 fn status_of(error: &GuguError) -> StatusCode {
     use GuguError::{
-        AlreadyRunning, BadRequest, ConfigError, ConfigInvalid, CyclicDependency, DbFailed,
-        DbPathDenied, DbReadOnly, DbUnavailable, Internal, InvalidPath, Io, NotFound, NotRunning,
-        PathDenied, PathRefused, ProcessNotFound, ReadOnly, StartFailed, Unauthorized, WebFailed,
-        WebPathDenied, WebReadOnly,
+        AlreadyRunning, BadRequest, ConfigError, ConfigInvalid, ConfigReadOnly, CyclicDependency,
+        DbFailed, DbPathDenied, DbReadOnly, DbUnavailable, Internal, InvalidPath, Io, NotFound,
+        NotRunning, PathDenied, PathRefused, ProcessNotFound, ReadOnly, StartFailed, Unauthorized,
+        WebFailed, WebPathDenied, WebReadOnly,
     };
 
     match error {
@@ -48,8 +48,8 @@ fn status_of(error: &GuguError) -> StatusCode {
         AlreadyRunning(_) | NotRunning(_) | StartFailed(..) | ConfigError(_) | InvalidPath(_)
         | CyclicDependency(_) | BadRequest(_) => StatusCode::BAD_REQUEST,
         Unauthorized => StatusCode::UNAUTHORIZED,
-        ReadOnly | PathDenied(_) | PathRefused(_) | WebReadOnly | WebPathDenied(_) | DbReadOnly
-        | DbPathDenied(_) => StatusCode::FORBIDDEN,
+        ReadOnly | ConfigReadOnly(_) | PathDenied(_) | PathRefused(_) | WebReadOnly
+        | WebPathDenied(_) | DbReadOnly | DbPathDenied(_) => StatusCode::FORBIDDEN,
         ConfigInvalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
         Internal(_) | Io(_) | WebFailed(_) | DbFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
         // 本机缺客户端或凭据：这台机器暂时提供不了这项能力，补齐环境即可恢复。
@@ -101,6 +101,10 @@ mod tests {
             ),
             (GuguError::Unauthorized, StatusCode::UNAUTHORIZED),
             (GuguError::ReadOnly, StatusCode::FORBIDDEN),
+            (
+                GuguError::ConfigReadOnly("监听地址对外且没有 API Key".into()),
+                StatusCode::FORBIDDEN,
+            ),
             (GuguError::PathDenied("/etc".into()), StatusCode::FORBIDDEN),
             (
                 GuguError::PathRefused("远端拒绝".into()),

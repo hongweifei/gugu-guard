@@ -16,6 +16,9 @@ use crate::metrics::Metrics;
 use crate::nodes::NodeRegistry;
 use crate::uploads::Uploads;
 
+/// 进程没有绑定配置文件时的统一说法：配置读、写、校验三个端点共用。
+pub const NO_CONFIG: &str = "当前进程没有绑定配置文件，请在命令行指定 -c";
+
 /// 证书巡检与签发的运行期配置：阈值、登记项、ACME 与账户状态目录。
 #[derive(Clone)]
 pub struct CertRuntime {
@@ -236,6 +239,32 @@ impl AppState {
             Arc::clone(&self.nodes),
         ));
         self
+    }
+
+    /// 设置页能否保存配置。
+    ///
+    /// 与终端、文件写这些开关不同，这一项不参与启动门槛：默认部署监听 `0.0.0.0`
+    /// 又没配 Key，直接拒绝启动会把既有部署拦在门外。这里退一步，把面板转为只读，
+    /// 并把原因交给前端说明。
+    #[must_use]
+    pub fn config_writable(&self) -> bool {
+        self.config_blocked().is_none()
+    }
+
+    /// 设置页只读的原因；可写时为空。
+    ///
+    /// 门槛依次是：绑定了配置文件、`daemon.web.config_write` 打开、
+    /// 面板不是「对外监听且没有 API Key」的裸奔状态。后两条由
+    /// [`gugu_core::config::WebConfig::config_blocked`] 判定，`gugu check` 用的是同一份。
+    #[must_use]
+    pub fn config_blocked(&self) -> Option<String> {
+        if self.config_path.is_none() {
+            return Some(NO_CONFIG.to_string());
+        }
+        self.boot_config
+            .daemon
+            .web
+            .config_blocked(self.api_key.as_deref())
     }
 }
 

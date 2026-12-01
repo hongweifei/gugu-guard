@@ -12,13 +12,21 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 /// 与生产同构的路由：设置页只用到 REST 层，认证与审计在别的测试里覆盖。
-fn build(path: &std::path::Path, writable: bool) -> Router {
+///
+/// `fs_writable` 控制文件管理的写权限，与设置页的保存权限是两件事；
+/// `api_key` 决定对外监听时面板是否可写。
+fn build_with(path: &std::path::Path, fs_writable: bool, api_key: Option<&str>) -> Router {
     let config = AppConfig::load(path).expect("读配置");
     let shared = gugu_core::manager::start(&config, Some(path.to_path_buf()));
     let state = AppState::new(shared)
         .with_config(Some(path.to_path_buf()), &config)
-        .with_fs(Vec::new(), writable);
+        .with_api_key(api_key.map(str::to_string))
+        .with_fs(Vec::new(), fs_writable);
     gugu_server::api::routes().with_state(state)
+}
+
+fn build(path: &std::path::Path) -> Router {
+    build_with(path, true, None)
 }
 
 async fn call(app: Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -50,12 +58,25 @@ fn seed(dir: &common::TempDir) -> std::path::PathBuf {
     path
 }
 
+/// 对外监听的最小配置：没有 `api_key`，面板一律只读。
+const PUBLIC_SEED: &str =
+    "[daemon]\nnode_name = \"对外机\"\n\n[daemon.web]\naddr = \"0.0.0.0\"\nport = 19090\n";
+
+/// 回环监听但关掉了设置页写开关。
+const CONFIG_OFF_SEED: &str = "[daemon]\nnode_name = \"测试机\"\n\n[daemon.web]\naddr = \"127.0.0.1\"\nport = 19090\nconfig_write = false\n";
+
+fn seed_text(dir: &common::TempDir, text: &str) -> std::path::PathBuf {
+    let path = dir.path().join("gugu.toml");
+    std::fs::write(&path, text).expect("写初稿");
+    path
+}
+
 #[tokio::test]
 async fn reads_the_declared_config_and_raw_text() {
     let dir = tempdir();
     let path = seed(&dir);
 
-    let (status, body) = call(build(&path, true), "GET", "/api/v1/config", None).await;
+    let (status, body) = call(build(&path), "GET", "/api/v1/config", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body["path"].as_str(),
@@ -73,7 +94,7 @@ async fn reads_the_declared_config_and_raw_text() {
 async fn saving_settings_keeps_the_process_table() {
     let dir = tempdir();
     let path = seed(&dir);
-    let app = build(&path, true);
+    let app = build(&path);
 
     let (status, body) = call(
         app.clone(),
@@ -107,7 +128,7 @@ async fn invalid_settings_are_rejected_before_writing() {
     let path = seed(&dir);
 
     let (status, body) = call(
-        build(&path, true),
+        build(&path),
         "PUT",
         "/api/v1/config",
         Some(json!({
@@ -127,27 +148,111 @@ async fn invalid_settings_are_rejected_before_writing() {
     assert_eq!(std::fs::read_to_string(&path).expect("读回"), SEED);
 }
 
+/// 文件管理的只读开关与设置页无关：关掉 `fs_write` 仍然能改配置。
 #[tokio::test]
-async fn readonly_scope_refuses_to_save() {
+async fn file_scope_read_only_does_not_block_config_saving() {
     let dir = tempdir();
     let path = seed(&dir);
 
     let (status, body) = call(
-        build(&path, false),
+        build_with(&path, false, None),
+        "PUT",
+        "/api/v1/config",
+        Some(json!({ "daemon": { "node_name": "只读文件也能改配置" }, "nodes": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(std::fs::read_to_string(&path)
+        .expect("读回")
+        .contains("只读文件也能改配置"));
+}
+
+/// `daemon.web.config_write = false` 时面板只读，原因指向这个开关。
+#[tokio::test]
+async fn config_write_switch_off_keeps_the_panel_read_only() {
+    let dir = tempdir();
+    let path = seed_text(&dir, CONFIG_OFF_SEED);
+
+    let (status, view) = call(build(&path), "GET", "/api/v1/config", None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["writable"], false, "{view}");
+    assert!(
+        view["readonly_reason"]
+            .as_str()
+            .expect("只读原因")
+            .contains("config_write"),
+        "{view}"
+    );
+
+    let (status, body) = call(
+        build(&path),
         "PUT",
         "/api/v1/config",
         Some(json!({ "daemon": {}, "nodes": [] })),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(std::fs::read_to_string(&path).expect("读回"), SEED);
+    assert!(std::fs::read_to_string(&path)
+        .expect("读回")
+        .contains("测试机"));
+}
+
+/// 对外监听又没有 API Key：任何能访问面板的人都能改守护进程配置，因此只读。
+#[tokio::test]
+async fn public_bind_without_api_key_keeps_the_panel_read_only() {
+    let dir = tempdir();
+    let path = seed_text(&dir, PUBLIC_SEED);
+
+    let (_, view) = call(build(&path), "GET", "/api/v1/config", None).await;
+    assert_eq!(view["writable"], false, "{view}");
+    assert!(
+        view["readonly_reason"]
+            .as_str()
+            .expect("只读原因")
+            .contains("api_key"),
+        "{view}"
+    );
+
+    let (status, body) = call(
+        build(&path),
+        "PUT",
+        "/api/v1/config/raw",
+        Some(json!({ "raw": "[daemon]\nnode_name = \"匿名改\"\n" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(std::fs::read_to_string(&path).expect("读回"), PUBLIC_SEED);
+}
+
+/// 配了 API Key 之后，对外监听同样可以保存。
+#[tokio::test]
+async fn public_bind_with_api_key_allows_saving() {
+    let dir = tempdir();
+    let path = seed_text(&dir, PUBLIC_SEED);
+
+    let app = build_with(&path, true, Some("hub-secret"));
+    let (_, view) = call(app.clone(), "GET", "/api/v1/config", None).await;
+    assert_eq!(view["writable"], true, "{view}");
+    assert_eq!(view["readonly_reason"], Value::Null, "{view}");
+
+    let (status, body) = call(
+        app,
+        "PUT",
+        "/api/v1/config",
+        Some(json!({ "daemon": { "node_name": "带钥匙改" }, "nodes": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(std::fs::read_to_string(&path)
+        .expect("读回")
+        .contains("带钥匙改"));
 }
 
 #[tokio::test]
 async fn raw_text_is_written_verbatim_and_backed_up() {
     let dir = tempdir();
     let path = seed(&dir);
-    let app = build(&path, true);
+    let app = build(&path);
     let raw = "# 手写说明\n[daemon]\nnode_name = \"原文\"\n";
 
     let (status, body) = call(
@@ -169,7 +274,7 @@ async fn broken_raw_text_leaves_the_file_untouched() {
     let path = seed(&dir);
 
     let (status, body) = call(
-        build(&path, true),
+        build(&path),
         "PUT",
         "/api/v1/config/raw",
         Some(json!({ "raw": "[daemon\n" })),
@@ -185,7 +290,7 @@ async fn validate_reports_problems_without_writing() {
     let path = seed(&dir);
 
     let (status, body) = call(
-        build(&path, true),
+        build(&path),
         "POST",
         "/api/v1/config/validate",
         Some(json!({ "raw": "[daemon]\nnode_name = 1\n" })),

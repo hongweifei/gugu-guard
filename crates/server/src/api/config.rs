@@ -17,10 +17,7 @@ use gugu_core::error::GuguError;
 use serde::{Deserialize, Serialize};
 
 use super::types::ApiError;
-use crate::state::AppState;
-
-/// 没有 `-c` 绑定配置文件时的统一说明。
-const NO_CONFIG: &str = "当前进程没有绑定配置文件，请在命令行指定 -c";
+use crate::state::{AppState, NO_CONFIG};
 
 // ── 响应类型 ──────────────────────────────────────────────
 
@@ -34,8 +31,11 @@ pub(super) struct ConfigView {
     exists: bool,
     /// 文件原文，原样显示在「原始 TOML」编辑器里。
     raw: String,
-    /// 当前进程是否允许写配置（复用 `daemon.web.fs_write`）。
+    /// 当前进程是否允许写配置：`daemon.web.config_write` 打开，且面板不是
+    /// 「对外监听又没有 API Key」的裸奔状态。
     writable: bool,
+    /// 不能写的原因；`writable` 为 true 时是 `null`。
+    readonly_reason: Option<String>,
     /// 解析后的配置；解析失败时为 `null`，此时仍可修原文。
     config: Option<AppConfig>,
     problems: Vec<String>,
@@ -128,12 +128,12 @@ pub(super) async fn check(
 
 /// 按结构化字段保存：以原文件为底稿合并，保留注释与未变动条目。
 pub(super) async fn save(State(state): State<AppState>, Json(body): Json<SaveConfig>) -> Response {
+    if let Some(blocked) = writable_guard(&state) {
+        return blocked;
+    }
     let Some(path) = state.config_path.clone() else {
         return unavailable();
     };
-    if !state.fs.writable() {
-        return readonly();
-    }
     let mut config = match baseline(&state) {
         Ok(config) => config,
         Err(error) => return reject(error),
@@ -152,12 +152,12 @@ pub(super) async fn save(State(state): State<AppState>, Json(body): Json<SaveCon
 
 /// 按原文保存：保留手写注释与顺序，解析失败时不改动磁盘。
 pub(super) async fn save_raw(State(state): State<AppState>, Json(body): Json<SaveRaw>) -> Response {
+    if let Some(blocked) = writable_guard(&state) {
+        return blocked;
+    }
     let Some(path) = state.config_path.clone() else {
         return unavailable();
     };
-    if !state.fs.writable() {
-        return readonly();
-    }
     match AppConfig::write_raw(&path, &body.raw) {
         Ok(config) => {
             let problems = config.problems();
@@ -173,7 +173,8 @@ pub(super) async fn save_raw(State(state): State<AppState>, Json(body): Json<Sav
 // ── 内部 ──────────────────────────────────────────────
 
 fn read_view(state: &AppState) -> ConfigView {
-    let writable = state.fs.writable();
+    let writable = state.config_writable();
+    let readonly_reason = state.config_blocked();
     let Some(path) = state.config_path.as_ref() else {
         return ConfigView {
             path: None,
@@ -181,6 +182,7 @@ fn read_view(state: &AppState) -> ConfigView {
             exists: false,
             raw: String::new(),
             writable,
+            readonly_reason,
             config: Some(AppConfig::default()),
             problems: vec!["当前进程没有绑定配置文件：设置以启动参数为准".into()],
             restart: Vec::new(),
@@ -208,6 +210,7 @@ fn read_view(state: &AppState) -> ConfigView {
         exists,
         raw,
         writable,
+        readonly_reason,
         config,
         problems,
         restart,
@@ -261,8 +264,13 @@ fn unavailable() -> Response {
     reject(GuguError::Internal(NO_CONFIG.into()))
 }
 
-fn readonly() -> Response {
-    reject(GuguError::ReadOnly)
+/// 写配置前的门槛：可写返回 None，否则给出带原因的错误响应。
+fn writable_guard(state: &AppState) -> Option<Response> {
+    let reason = state.config_blocked()?;
+    if state.config_path.is_none() {
+        return Some(unavailable());
+    }
+    Some(reject(GuguError::ConfigReadOnly(reason)))
 }
 
 fn invalid(problems: Vec<String>) -> Response {

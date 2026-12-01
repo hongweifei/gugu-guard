@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 设置页
+
+- **配置进面板** — 新增「设置」视图：左侧六个分区（守护进程 / Web 与访问 / agent / 从节点 / 自更新 / 原始 TOML），右侧按分区渲染表单；agent 定义与从节点是可增删的卡片，参数、环境变量与白名单逐行编辑，访问 Key 用密文控件
+- **只写管理段** — 结构化保存的请求体是 `{daemon, nodes}`，服务端读盘取基线、覆盖这两段后写回，进程表以磁盘为准。设置页的草稿不会把进程视图与 `gugu add` 的改动覆盖回去
+- **保存前校验** — `AppConfig::problems()` 汇总字段取值、agent 定义（启用却无定义、命令为空、环境变量键非法）、证书与自更新段、逐进程配置、依赖环与未知键；`POST /api/v1/config/validate` 只给结论不写盘，保存前后端再算一遍，不通过返回 400 与逐条原因
+- **保存即热重载** — 写盘后立刻把新配置推给运行态，进程表、节点表与通知目标立即生效；`AppConfig::restart_fields()` 拿新配置与启动快照逐段比对，返回 `restart` 清单（`daemon.web` / `api_key` / `node_name` / `pid_file` / `log_dir` / `agent` / `webstack` / `dbstack` / `certs` / `update` / `nodes`），面板逐条列出「重启后生效」与重启方式。面板不提供重启按钮：没有服务管理器时重启会丢进程
+- **原文保存** — `PUT /api/v1/config/raw` 直接写文本，保留手写注释与顺序；写前先解析，失败不落盘；成功后留 `<配置文件名>.bak`
+- **保形写回** — 结构化保存经 `toml_edit` 按原底稿合并，注释、键顺序与多行数组格式保留；同值保存前后文件逐行一致，表单未覆盖的段（webstack / dbstack / certs 实例明细与进程表）原样留在文件里
+- **解析失败可修** — `GET /api/v1/config` 在解析失败时仍返回原文（`config` 为 `null`），面板直接进原始 TOML 分区修复后保存
+- **写权限** — 复用 `daemon.web.fs_write`；只读时仍可查看与校验，保存禁用并说明开启位置。在设置页关掉 `fs_write` 并保存后进入自锁状态，恢复需开启后重启或手工改文件
+- **接口与审计** — `GET /api/v1/config`、`PUT /api/v1/config`、`PUT /api/v1/config/raw`、`POST /api/v1/config/validate`；两条保存路径同码 `daemon.config.write`，对象记配置文件路径
+- **测试** — `crates/core/src/tests/config/manage.rs` 五个用例（逐段问题汇总、依赖环、原文写回留注释与备份、坏原文被拒、重启段比对），`crates/server/tests/config.rs` 七个用例（读取声明态与原文、保存不动进程表、校验拦截写入、只读拒绝、原文保真与备份、坏原文不落盘、校验不写盘）
+
 ### ACP agent 会话
 
 - **客户端形态** — 守护进程按 [Agent Client Protocol](https://agentclientprotocol.com/) 扮演客户端，把 Claude Code、Gemini CLI、Codex 等外部 agent 的 ACP 适配器作为子进程拉起；模型与提示词留在外部程序里，守护进程负责会话、权限与审计。依赖 `agent-client-protocol 5.6.1`，因此 `rust-version` 由 1.87 提到 1.88

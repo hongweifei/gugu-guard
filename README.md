@@ -36,6 +36,7 @@
 - **CORS 配置** — 可限制允许的跨域来源
 - **进程依赖** — `depends_on` 配置启动顺序，支持拓扑排序
 - **配置热重载** — SIGHUP (Linux) 或 `POST /api/v1/reload` 重新加载配置
+- **设置页** — WebUI 里管理守护进程、访问控制、agent、从节点与自更新：字段表单与原始 TOML 两条路径都可用，保存前先校验（不通过不落盘），保存后立即热重载进程表与通知目标，并逐项列出哪些段要重启才生效
 - **智能更新** — 修改非运行时配置（日志路径、重启策略等）不重启进程
 - **绿色部署** — 配置默认跟着程序走，日志/PID 也在程序目录，整个文件夹搬走即用
 - **开机自启** — 系统级（Windows 任务计划程序 / Windows 服务 / Linux systemd）与用户级（无需管理员）三种模式，支持 `--dry-run` 预览
@@ -184,6 +185,8 @@ gugu reload
 curl -X POST http://localhost:9090/api/v1/reload
 ```
 
+热重载只覆盖能在运行中替换的部分：进程表、节点表与通知目标。监听地址、认证、文件作用域、agent 运行时与各子系统在启动时构建，改动这些段需要重启。WebUI 设置页保存后会直接列出这一类段名，见下文「[设置页](#设置页)」。
+
 ## CLI 用法
 
 ```bash
@@ -328,6 +331,10 @@ gugu add frontend -x "bun run dev" \
 | POST | `/api/v1/update/check` | 立即检查最新发布（GitHub / Gitee / 自建清单） |
 | POST | `/api/v1/update/apply` | 下载并安装指定或最新版本；替换完成后守护进程重启 |
 | POST | `/api/v1/update/settings` | 切换自动更新策略（`off` / `check` / `install`）并写回配置文件 |
+| GET | `/api/v1/config` | 配置文件路径、原文、可写标记、解析结果、校验问题与需重启的段（解析失败时 `config` 为 `null`，原文照常返回） |
+| PUT | `/api/v1/config` | 保存结构化设置 `{daemon, nodes}`：读盘取基线 → 合并 → 校验 → 写回 → 热重载 |
+| PUT | `/api/v1/config/raw` | 按原文保存 `{raw}`：先解析校验，通过才写盘，写前留 `<配置文件名>.bak` |
+| POST | `/api/v1/config/validate` | 只校验不写盘：`{daemon, nodes}` 或 `{raw}`；有问题也返回 200，正文带问题清单 |
 | GET | `/api/v1/fs/roots` | 文件管理可用的根目录与当前写权限 |
 | GET | `/api/v1/fs/list?path=.` | 列出目录（受 `daemon.web.fs_roots` 限制，越界返回 403） |
 | GET | `/api/v1/fs/stat?path=...` | 单个路径的类型、大小、修改时间、只读标记 |
@@ -412,11 +419,11 @@ gugu-guard/
 │   │               #        session 会话落盘 / runtime ACP 连接驱动）
 │   └── cli/        # 命令行工具：客户端按命令域分模块，本地命令（daemon/install/check）就地处理
 ├── web/            # WebUI (无构建步骤，ES 模块直接内嵌进二进制)
-│   ├── index.html  # 页面骨架：七个视图 section、抽屉、浮层
+│   ├── index.html  # 页面骨架：八个视图 section、抽屉、浮层
 │   ├── css/        # tokens(设计令牌) / layout(骨架) / components(通用控件) / panels(面板) / views(视图专属)
 │   ├── tools/      # check.mjs：import 目标、分层、导出面与 DOM id 的静态检查
 │   └── js/         # core(状态/接口/实时通道/格式化) · ui(基件/浮层/对话框/抽屉/提示/错误上报)
-│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/主从骨架/文件/Web 服务/数据库/审计/终端/agent)
+│                   # views(注册表/侧栏/顶栏/统计/分组/进程表格/主从骨架/文件/Web 服务/数据库/审计/终端/agent/设置)
 │                   # panels(概览/日志/指标/更新/进程抽屉) · forms(字段/动态行/健康检查/网络/告警/文件浏览/表单主体)
 │                   # main(接线与启动)
 ├── config.example.toml
@@ -627,6 +634,34 @@ flowchart LR
 - **多节点** — 选中从节点时，文件视图经中心节点代理访问那台机器的白名单；上传、分片追加、解压与打包下载都按流转发，不受代理 4 MB 请求体上限约束。跨节点搬运的方向相反：一次请求要同时动两台机器，中心节点自己调用两端的接口，不经过 `/nodes/{id}` 代理
 - **安全门槛** — 开启写权限、监听非回环地址、又没有配置 `api_key` 时守护进程拒绝启动；只读模式不做这条限制。启动日志会打印白名单根数与「可读写 / 只读」
 - **体检** — `gugu check` 打印每个根目录是否存在；空条目直接算配置错误
+
+### 设置页
+
+WebUI 侧栏的「设置」把 `[daemon]` 与 `[[nodes]]` 搬进浏览器：左侧是分区导航（守护进程 / Web 与访问 / agent / 从节点 / 自更新 / 原始 TOML），右侧按分区渲染表单，agent 定义与从节点是可直接增删的卡片。
+
+```mermaid
+flowchart TB
+    F["表单分区<br/>守护进程 / Web 与访问 / agent / 从节点 / 自更新"] --> P["payload：{daemon, nodes}<br/>剔除空列表项与空 env 键"]
+    R["原始 TOML 编辑器"] --> RP["{raw}"]
+    P --> V["POST /config/validate"]
+    P --> S["PUT /config<br/>读盘基线 → 合并 → 校验 → 写回"]
+    RP --> W["PUT /config/raw<br/>解析 → 备份 → 写原文"]
+    V --> C["问题清单<br/>有问题不写盘"]
+    S --> A["热重载进程表与通知目标"]
+    W --> A
+    A --> D["返回 restart 清单<br/>面板逐条列出要重启的段"]
+```
+
+- **校验与保存同一套判断** — `AppConfig::problems()` 检查字段取值、agent 定义（启用却没有定义、命令为空、环境变量键非法）、证书与自更新段、每个进程的配置、依赖环与未知键。设置页的「校验」按钮调 `/config/validate`，保存前后端再算一遍，不通过就返回 400 与逐条原因，磁盘保持原样
+- **结构化保存只写两段** — 请求体是 `{daemon, nodes}`。服务端先读盘取基线，把这两段覆盖上去再写回，进程表始终以磁盘为准。这样设置页的草稿不会把进程视图或 `gugu add` 的改动覆盖回去；进程的增删改继续走进程视图与 CLI
+- **保存即热重载** — 写盘后立刻把新配置推给运行态，进程表、节点表与通知目标的改动立即生效，返回结果里 `reloaded` 表示运行态是否跟上
+- **重启清单** — `restart_fields()` 拿新配置与启动快照逐段比对（`daemon.web`、`daemon.api_key`、`daemon.node_name`、`daemon.pid_file`、`daemon.log_dir`、`daemon.agent`、`daemon.webstack`、`daemon.dbstack`、`daemon.certs`、`daemon.update`、`nodes`），返回变化过的段与可读名称。面板在保存结论里逐条列出「重启后生效：<名称>」，并给出重启方式。面板不提供「重启守护进程」按钮：没有服务管理器时重启会丢进程，交给服务管理器或手工执行更稳妥
+- **原始 TOML 留底** — 「原始 TOML」分区是全文编辑器，适合写注释、调顺序或改表单没覆盖的段。保存前先解析，失败直接拒绝且不动文件；写入成功后留一份 `<配置文件名>.bak`
+- **保形写回** — 结构化保存经 `toml_edit` 按原底稿合并：注释、键顺序与多行数组格式都保留，只改实际变动的值，同值保存前后文件逐行一致。表单未包含的段（如 `[daemon.webstack]` 下的实例明细、`[[daemon.certs.entries]]`）原样留在文件里
+- **写权限复用 `fs_write`** — 开关与文件管理共用 `daemon.web.fs_write`。只读时设置页仍可查看配置与跑校验，保存按钮不可用并说明在哪一行开启
+- **自锁提醒** — 在设置页关掉 `fs_write` 并保存后，写配置的能力随之关闭，页面会转入只读。恢复办法是开启后重启，或直接改 `gugu.toml`
+- **配置解析失败也能救** — `GET /api/v1/config` 在解析失败时仍返回原文（`config` 为 `null`），面板直接进原始 TOML 分区，改好保存即恢复
+- **审计** — 两条保存路径都记 `daemon.config.write`，对象是配置文件路径，写入前记录，失败也留痕
 
 ### Web 服务器（nginx / OpenResty / Caddy）
 

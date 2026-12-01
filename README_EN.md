@@ -34,6 +34,7 @@ A cross-platform process guardian and manager built with Rust. Manage your servi
 - **CORS Config** — Configurable allowed cross-origin origins
 - **Process Dependencies** — `depends_on` for startup ordering with topological sort
 - **Hot Config Reload** — SIGHUP (Linux) or `POST /api/v1/reload` to reload config at runtime
+- **Settings Page** — manage the daemon, access control, agents, worker nodes and self-update from the WebUI: both a sectioned form and a raw TOML editor, validated before anything is written, hot-reloaded on save, with every section that still needs a restart listed explicitly
 - **Smart Updates** — Non-runtime config changes (log paths, restart policies, etc.) don't restart the process
 - **Portable Layout** — Config lives next to the binary by default; logs/PID resolve against the config folder, so the whole directory can be moved as-is
 - **Auto-start on Boot** — three modes: system level (Windows Task Scheduler / Windows Service / Linux systemd) and user level (no admin rights needed), with `--dry-run` preview
@@ -312,6 +313,10 @@ cgroup v2 hard limits on Linux and Job Object limits on Windows (see
 | POST | `/api/v1/update/check` | Check the latest release now (GitHub / Gitee / manifest) |
 | POST | `/api/v1/update/apply` | Download and install the given or latest version; the daemon restarts after the swap |
 | POST | `/api/v1/update/settings` | Switch the auto-update policy (`off` / `check` / `install`) and write it back to the config file |
+| GET | `/api/v1/config` | Config path, raw text, writable flag, parsed config, validation problems and the sections that need a restart (`config` is `null` when parsing fails, raw text is still returned) |
+| PUT | `/api/v1/config` | Save structured settings `{daemon, nodes}`: read the file as baseline → merge → validate → write → hot reload |
+| PUT | `/api/v1/config/raw` | Save raw text `{raw}`: parse first, write only when it validates, keep `<config file>.bak` |
+| POST | `/api/v1/config/validate` | Validate without writing: `{daemon, nodes}` or `{raw}`; problems still return 200 with the list |
 | GET | `/api/v1/nodes` | Node table: local plus remote nodes with online state, latency, version, process counts |
 | GET | `/api/v1/node` | This node's own info (also what the hub probes every 5 seconds) |
 | ANY | `/api/v1/nodes/{node}/...` | Proxy to the same API on a remote node (method, query, body and download headers forwarded) |
@@ -381,11 +386,11 @@ gugu-guard/
 │   │               # node proxy, file transfer, update service, static assets
 │   └── cli/        # Command line tool: client split by command domain, local commands handled in place
 ├── web/            # WebUI (no build step, ES modules embedded into the binary)
-│   ├── index.html  # Page shell: six view sections, drawer, overlays
+│   ├── index.html  # Page shell: eight view sections, drawer, overlays
 │   ├── css/        # tokens(design tokens) / layout(shell) / components(shared controls) / panels(panels) / views(view-specific)
 │   ├── tools/      # check.mjs: static checks for import targets, layering, export surface and DOM ids
 │   └── js/         # core(state/API/live channel/formatting) · ui(primitives/overlay/dialog/drawer/toast/error reporting)
-│                   # views(registry/sidebar/topbar/stats/groups/process table/master-detail shell/files/web servers/databases/audit/terminal)
+│                   # views(registry/sidebar/topbar/stats/groups/process table/master-detail shell/files/web servers/databases/audit/terminal/agent/settings)
 │                   # panels(overview/logs/metrics/update/process drawer) · forms(fields/dynamic rows/health/network/alerts/file browser/form body)
 │                   # main(wiring & boot)
 ├── config.example.toml
@@ -677,6 +682,34 @@ flowchart LR
 - **Exposure gate** — enabling writes on a non-loopback bind without an `api_key` makes the daemon refuse
   to start; read-only mode has no such restriction. Startup logs print the root count and read/write mode
 - **Health check** — `gugu check` prints whether each root exists; an empty entry is a config error
+
+### Settings Page
+
+The **Settings** view in the WebUI brings `[daemon]` and `[[nodes]]` into the browser: a section nav on the left (daemon / web & access / agent / worker nodes / self-update / raw TOML) and the matching form on the right. Agent definitions and worker nodes are cards you can add and remove.
+
+```mermaid
+flowchart TB
+    F["Form sections<br/>daemon / web / agent / nodes / update"] --> P["payload: {daemon, nodes}<br/>empty list rows and env keys dropped"]
+    R["Raw TOML editor"] --> RP["{raw}"]
+    P --> V["POST /config/validate"]
+    P --> S["PUT /config<br/>file baseline → merge → validate → write"]
+    RP --> W["PUT /config/raw<br/>parse → backup → write text"]
+    V --> C["Problem list<br/>nothing written while problems remain"]
+    S --> A["Hot reload process table and notification targets"]
+    W --> A
+    A --> D["restart list<br/>panel names each section that needs a restart"]
+```
+
+- **One validation for both paths** — `AppConfig::problems()` checks field values, agent definitions (enabled with no definition, empty command, illegal env keys), certificate and self-update sections, every process, dependency cycles and unknown keys. The panel's **Validate** button calls `/config/validate`; save recomputes the same list and refuses with 400 plus every reason, leaving the file untouched
+- **Structured saves write two sections** — the body is `{daemon, nodes}`. The server reads the file as the baseline, replaces those two sections and writes back, so the process table always stays as it is on disk. A settings draft therefore cannot overwrite edits made in the process view or through `gugu add`
+- **Save hot-reloads** — the new config is pushed to the runtime right after the write, so changes to the process table, node table and notification targets take effect immediately; `reloaded` reports whether the runtime kept up
+- **Restart list** — `restart_fields()` compares the saved config with the boot snapshot section by section (`daemon.web`, `daemon.api_key`, `daemon.node_name`, `daemon.pid_file`, `daemon.log_dir`, `daemon.agent`, `daemon.webstack`, `daemon.dbstack`, `daemon.certs`, `daemon.update`, `nodes`) and returns the changed ones with readable names. The panel lists each as "takes effect after restart" together with how to restart. There is no restart button: without a service manager a restart would drop the daemon
+- **Raw TOML is kept** — the raw editor is for comments, ordering and sections the form does not cover. It parses before writing, refuses broken text without touching the file, and keeps `<config file>.bak` after a successful write
+- **Shape-preserving writes** — structured saves merge through `toml_edit` against the original document: comments, key order and multi-line arrays survive, only changed values are touched, and saving identical values leaves the file byte-for-byte identical. Sections outside the form (webstack / dbstack / certs instance details, the process table) stay as they are
+- **Write permission reuses `fs_write`** — the same `daemon.web.fs_write` switch as file management. Read-only mode still reads the config and runs validation, disables Save and names the line to flip
+- **Self-lock warning** — turning `fs_write` off and saving moves the page into read-only mode. Recovery means enabling it again plus a restart, or editing `gugu.toml` by hand
+- **Broken configs stay repairable** — `GET /api/v1/config` returns the raw text even when parsing fails (`config` is `null`), and the panel opens the raw editor so the file can be fixed and saved
+- **Audit** — both save paths record `daemon.config.write` with the config path as the target
 
 ### Web Servers (nginx / OpenResty / Caddy)
 

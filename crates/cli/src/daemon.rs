@@ -85,6 +85,7 @@ port = {port}
 # cors_origins = [\"http://localhost:3000\"]
 # fs_roots = [\"D:/projects\", \"/srv/apps\"]   # 文件管理白名单；为空表示不限制，配了只放行这些根目录
 # fs_write = false   # 文件管理写权限；默认只读，设为 true 才能上传、新建、改名、复制与删除
+# config_write = true   # WebUI「设置」保存配置；默认开启。对外监听且没有 api_key 时面板只读
 # terminal = false   # 内置终端默认关闭；开启后浏览器里就是一个真实 shell。
                    # 监听非回环地址时必须同时配置 daemon.api_key，否则拒绝启动。
 

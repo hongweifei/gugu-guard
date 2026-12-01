@@ -109,6 +109,19 @@ pub(crate) fn run(config_path: &Path) -> Result<()> {
         }
     }
 
+    // 设置页能否保存配置：默认对外监听又没配 Key 时面板只读，体检里先说清楚，
+    // 免得打开面板发现「保存并应用」按不动。
+    let api_key = config
+        .daemon
+        .api_key
+        .clone()
+        .or_else(|| std::env::var("GUGU_API_KEY").ok())
+        .filter(|key| !key.trim().is_empty());
+    match config.daemon.web.config_blocked(api_key.as_deref()) {
+        None => println!("  设置页保存: 开启"),
+        Some(reason) => println!("  设置页保存: 只读（{reason}）"),
+    }
+
     let webstack = &config.daemon.webstack;
     if webstack.instances.is_empty() {
         println!(

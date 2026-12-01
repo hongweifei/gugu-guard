@@ -481,6 +481,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
     }
     let state = gugu_server::state::AppState::new(shared.clone())
         .with_api_key(api_key)
+        .with_config(Some(config_path.to_path_buf()), &config)
         .with_cors_origins(config.daemon.web.cors_origins.clone())
         .with_audit_dir(Some(log_base))
         .with_terminal(config.daemon.web.terminal, Some(config_dir))

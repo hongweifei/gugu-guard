@@ -688,7 +688,8 @@ config = "C:/nginx/conf/nginx.conf"    # 主配置，同上
   `conf_prefix` 一致，通配符按文件名匹配，嵌套有层数与体量上限），取出 `http` / `stream` 块里的 `server`
   以及直接写在顶层的 `server`；`upstream` 里的 `server` 是上游成员，不算站点。域名取 `server_name`，
   监听原样保留（如 `443 ssl`），静态根取 `root`，上游取 `location` 内第一个 `proxy_pass`，
-  `listen ... ssl` 与 `ssl_certificate` 都算启用 TLS。Caddy 认站点地址块，块内的 `root` / `reverse_proxy` / `tls`
+  `listen ... ssl` 与 `ssl_certificate` 都算启用 TLS。通配符 include 零匹配与 nginx 行为一致，不算问题；
+  非通配的 include 指向不存在的文件才记一条提示，站点照常抽取。Caddy 认站点地址块，块内的 `root` / `reverse_proxy` / `tls`
   落进同一套模型，全局选项块整体跳过。每条站点都带来源文件与行号，点开就能改那份文件
 - **校验与重载** — 固定二进制加固定参数直接执行，不经 shell：`nginx -t -c <配置>`、`nginx -s reload -c <配置>`、
   `caddy validate --config <Caddyfile> --adapter caddyfile`、`caddy reload --config ... --adapter caddyfile`

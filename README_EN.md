@@ -738,7 +738,9 @@ so the read-only capabilities need no configuration at all.
   names, and nesting is bounded). `server` blocks inside `http` / `stream` and those written at the top level are
   collected; `server` entries inside `upstream` are members, not sites. Domains come from `server_name`, listen
   values are kept verbatim (`443 ssl`), the root from `root`, the upstream from the first `proxy_pass` inside a
-  `location`, and TLS from either `listen ... ssl` or `ssl_certificate`. For Caddy the site address blocks are
+  `location`, and TLS from either `listen ... ssl` or `ssl_certificate`. A wildcard include with no matches is
+  silent, exactly as nginx behaves; only a plain include pointing at a missing file leaves a hint, and the sites
+  are still collected. For Caddy the site address blocks are
   parsed and `root` / `reverse_proxy` / `tls` map onto the same model, while the global options block is skipped.
   Every site carries its source file and line
 - **Validation and reload** — fixed binary plus fixed arguments, never through a shell: `nginx -t -c <config>`,

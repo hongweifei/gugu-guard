@@ -16,6 +16,49 @@ pub struct CoreHandles {
     pub _log_guard: Option<WorkerGuard>,
     /// `POST /api/v1/shutdown` 的停止信号接收端（由 CLI 的信号循环消费）。
     pub api_shutdown_rx: Option<tokio::sync::mpsc::Receiver<()>>,
+    /// `POST /api/v1/restart` 的重启信号接收端（由 CLI 的信号循环消费）。
+    pub api_restart_rx: Option<tokio::sync::mpsc::Receiver<()>>,
+    /// 重启上下文：信号落地后由它在优雅停止之后把进程接回来。
+    pub restart: std::sync::Arc<RestartPlan>,
+}
+
+/// 重启所需的上下文。
+///
+/// 面板只表达「要重启」，怎么重启取决于启动形态：手动运行的进程自己拉起继任进程，
+/// 服务与 systemd 单元交给各自的管理器。判定放在 CLI 侧，Web 层不感知托管细节。
+pub struct RestartPlan {
+    host: crate::relaunch::Host,
+    config_path: PathBuf,
+    log_dir: PathBuf,
+    requested: std::sync::atomic::AtomicBool,
+}
+
+impl RestartPlan {
+    fn new(host: crate::relaunch::Host, config_path: &Path, log_dir: &Path) -> Self {
+        Self {
+            host,
+            config_path: config_path.to_path_buf(),
+            log_dir: log_dir.to_path_buf(),
+            requested: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// 记下重启请求；重复请求只算一次。
+    pub fn request(&self) {
+        self.requested
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn is_requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// 拉起继任进程；返回它的进程号。
+    fn spawn_successor(&self) -> Result<u32> {
+        tracing::info!("重启方式：{}", self.host.describe());
+        crate::relaunch::spawn_successor(&self.host, &self.config_path, &self.log_dir)
+    }
 }
 
 /// 初始化日志：控制台 (仅在终端) + 按天滚动的文件层。
@@ -216,7 +259,11 @@ fn remove_pid_file(path: &Path) {
     }
 }
 
-pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result<CoreHandles> {
+pub async fn run_core(
+    config_path: &Path,
+    cli_api_key: Option<String>,
+    host: crate::relaunch::Host,
+) -> Result<CoreHandles> {
     let template_created = match ensure_config_template(config_path) {
         Ok(created) => created,
         Err(e) => {
@@ -331,6 +378,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let (api_shutdown_tx, api_shutdown_rx) = tokio::sync::mpsc::channel::<()>(1);
+    let (api_restart_tx, api_restart_rx) = tokio::sync::mpsc::channel::<()>(1);
 
     // 审计与守护日志同处 log_dir，便于一并备份/清理
     // 打开终端默认落在配置文件所在目录，相对路径与配置里的写法一致
@@ -484,7 +532,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .with_api_key(api_key)
         .with_config(Some(config_path.to_path_buf()), &config)
         .with_cors_origins(config.daemon.web.cors_origins.clone())
-        .with_audit_dir(Some(log_base))
+        .with_audit_dir(Some(log_base.clone()))
         .with_terminal(config.daemon.web.terminal, Some(config_dir))
         .with_fs(fs_roots, config.daemon.web.fs_write)
         .with_webstack(&webstack)
@@ -494,6 +542,7 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         .map_err(anyhow::Error::msg)?
         .with_agent(agent_settings)
         .with_shutdown(Some(api_shutdown_tx))
+        .with_restart(Some(api_restart_tx))
         .with_updates(Some(updates.clone()));
     let server_handle = tokio::spawn(async move {
         if let Err(e) = gugu_server::run_server(addr, state, shutdown_rx).await {
@@ -509,6 +558,8 @@ pub async fn run_core(config_path: &Path, cli_api_key: Option<String>) -> Result
         pid_path: pid,
         _log_guard: log_guard,
         api_shutdown_rx: Some(api_shutdown_rx),
+        api_restart_rx: Some(api_restart_rx),
+        restart: std::sync::Arc::new(RestartPlan::new(host, config_path, &log_base)),
     })
 }
 
@@ -527,5 +578,16 @@ pub async fn graceful_shutdown(handles: CoreHandles) {
     }
 
     remove_pid_file(&handles.pid_path);
+
+    // 端口只有等旧进程真正退出才会释放，继任进程因此必须在清理完成后再拉起。
+    if handles.restart.is_requested() {
+        match handles.restart.spawn_successor() {
+            Ok(pid) => {
+                tracing::info!("重启中：继任进程已启动（PID {pid}）");
+                return;
+            }
+            Err(e) => tracing::error!("重启失败，守护进程已停止：{e:#}"),
+        }
+    }
     tracing::info!("咕咕鸽进程守护已安全停止");
 }

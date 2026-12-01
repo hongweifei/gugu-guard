@@ -11,6 +11,7 @@ mod client;
 mod daemon;
 mod install;
 mod lifecycle;
+mod relaunch;
 mod self_update;
 mod service;
 #[cfg(windows)]
@@ -254,6 +255,28 @@ enum Commands {
         no_restart: bool,
         #[arg(long)]
         no_backup: bool,
+    },
+
+    /// 内部：等旧守护进程退出后把它重新拉起来（由重启流程拉起）
+    #[command(name = "__relaunch", hide = true)]
+    Relaunch {
+        #[arg(long)]
+        pid: u32,
+        /// 过程日志：替身进程没有控制台，重启的每一步都写在这里
+        #[arg(long)]
+        log: PathBuf,
+        /// relaunch（直接拉起）/ service（sc start）/ systemd（systemctl restart）
+        #[arg(long)]
+        mode: String,
+        /// relaunch 模式要重启的配置文件
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// 继任守护进程的工作目录，缺省用配置目录
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        /// service / systemd 模式的服务名或单元名
+        #[arg(long)]
+        name: Option<String>,
     },
 }
 
@@ -678,6 +701,9 @@ enum DaemonAction {
 
     #[command(about = "优雅停止守护进程（POST /api/v1/shutdown）")]
     Stop,
+
+    #[command(about = "重启守护进程（POST /api/v1/restart），等待服务恢复")]
+    Restart,
 }
 
 #[tokio::main]
@@ -715,10 +741,29 @@ async fn main() -> Result<()> {
             no_restart,
             no_backup,
         } => self_update::run(target, *pid, cwd.as_deref(), !*no_restart, !*no_backup),
+        Commands::Relaunch {
+            pid,
+            log,
+            mode,
+            config,
+            cwd,
+            name,
+        } => relaunch::run_helper(
+            *pid,
+            log,
+            relaunch::Mode::parse(mode)?,
+            config.as_deref(),
+            cwd.as_deref(),
+            name.as_deref(),
+        ),
         Commands::Daemon { action } => match action {
             DaemonAction::Start => lifecycle::start(&config_path).await,
             DaemonAction::Stop => {
                 lifecycle::stop(&config_path, cli.server.as_deref(), cli.api_key.as_deref()).await
+            }
+            DaemonAction::Restart => {
+                lifecycle::restart(&config_path, cli.server.as_deref(), cli.api_key.as_deref())
+                    .await
             }
         },
         // 客户端命令：逐个列出，新增命令时这里和 client::run_client 都会报编译错误，
@@ -757,8 +802,10 @@ async fn main() -> Result<()> {
 
 async fn run_daemon(config_path: &Path, cli_api_key: Option<String>) -> Result<()> {
     // 日志初始化 (控制台 + 文件) 统一在 daemon::run_core 内完成
-    let mut handles = daemon::run_core(config_path, cli_api_key).await?;
+    let mut handles =
+        daemon::run_core(config_path, cli_api_key, relaunch::Host::detect(None)).await?;
     let mut api_shutdown_rx = handles.api_shutdown_rx.take();
+    let mut api_restart_rx = handles.api_restart_rx.take();
     #[cfg(unix)]
     let shared = handles.shared.clone();
     #[cfg(unix)]
@@ -781,12 +828,17 @@ async fn run_daemon(config_path: &Path, cli_api_key: Option<String>) -> Result<(
                     tracing::info!("收到 SIGTERM");
                     break;
                 }
-                requested = wait_api_shutdown(&mut api_shutdown_rx) => {
+                requested = wait_signal(&mut api_shutdown_rx) => {
                     if requested {
                         tracing::info!("收到 API 停止请求 (POST /api/v1/shutdown)");
                     } else {
                         tracing::error!("Web 服务已退出，停止通道随之关闭");
                     }
+                    break;
+                }
+                _ = wait_signal(&mut api_restart_rx) => {
+                    tracing::info!("收到 API 重启请求 (POST /api/v1/restart)");
+                    handles.restart.request();
                     break;
                 }
                 _ = sighup.recv() => {
@@ -815,12 +867,16 @@ async fn run_daemon(config_path: &Path, cli_api_key: Option<String>) -> Result<(
                 r.expect("无法注册 Ctrl+C 处理器");
                 tracing::info!("收到 Ctrl+C 信号");
             }
-            requested = wait_api_shutdown(&mut api_shutdown_rx) => {
+            requested = wait_signal(&mut api_shutdown_rx) => {
                 if requested {
                     tracing::info!("收到 API 停止请求 (POST /api/v1/shutdown)");
                 } else {
                     tracing::error!("Web 服务已退出，停止通道随之关闭");
                 }
+            }
+            _ = wait_signal(&mut api_restart_rx) => {
+                tracing::info!("收到 API 重启请求 (POST /api/v1/restart)");
+                handles.restart.request();
             }
         }
     }
@@ -829,11 +885,11 @@ async fn run_daemon(config_path: &Path, cli_api_key: Option<String>) -> Result<(
     Ok(())
 }
 
-/// 等待 `POST /api/v1/shutdown` 的停止信号；未接线时永不返回。
+/// 等待面板发来的信号（停止或重启）；未接线时永不返回。
 ///
-/// 返回 `true` 表示确实收到了停止请求；`false` 表示发送端已经全部释放，
+/// 返回 `true` 表示确实收到了请求；`false` 表示发送端已经全部释放，
 /// 也就是 Web 服务没能继续运行。两种情况都要退出，但原因不同，日志必须分开。
-async fn wait_api_shutdown(rx: &mut Option<tokio::sync::mpsc::Receiver<()>>) -> bool {
+async fn wait_signal(rx: &mut Option<tokio::sync::mpsc::Receiver<()>>) -> bool {
     match rx {
         Some(rx) => rx.recv().await.is_some(),
         None => std::future::pending().await,

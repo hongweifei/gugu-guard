@@ -5,12 +5,8 @@
 //! 守护进程自身日志在替换后才会由新进程续写，替换期间发生的事只能靠这份日志追。
 
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
-#[cfg(unix)]
-use anyhow::Context;
 use anyhow::{bail, Result};
 use gugu_core::update::installer::{self, InstallPlan};
 use gugu_core::update::version::Version;
@@ -91,86 +87,12 @@ fn start_daemon(exe: &Path, cwd: Option<&Path>) -> Result<()> {
 
 /// 拉起 `gugu daemon start`。
 ///
-/// 替身是从旧守护进程里启动的，本身带着它继承来的监听套接字；再往下启动时
-/// 若继续继承句柄，新守护进程就永远拿不到端口。因此这里显式禁止句柄继承。
-#[cfg(windows)]
+/// 替身是从旧守护进程里启动的，本身带着它继承来的监听套接字；新进程若继续继承
+/// 句柄，就永远拿不到端口。脱离式启动的细节与「重启」共用一处，
+/// 见 [`crate::relaunch::spawn_detached`]。
 fn spawn_daemon(exe: &Path, cwd: &Path) -> Result<u32> {
-    use std::os::windows::ffi::OsStrExt;
-    use std::ptr;
-
-    use windows_sys::Win32::Foundation::{CloseHandle, FALSE};
-    use windows_sys::Win32::System::Threading::{
-        CreateProcessW, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS,
-        PROCESS_INFORMATION, STARTUPINFOW,
-    };
-
-    fn quote(value: &std::ffi::OsStr) -> Vec<u16> {
-        let mut wide: Vec<u16> = Vec::new();
-        wide.push(u16::from(b'"'));
-        for unit in value.encode_wide() {
-            if unit == u16::from(b'"') {
-                wide.push(u16::from(b'\\'));
-            }
-            wide.push(unit);
-        }
-        wide.push(u16::from(b'"'));
-        wide
-    }
-
-    let mut command_line = quote(exe.as_os_str());
-    for arg in ["daemon", "start"] {
-        command_line.push(u16::from(b' '));
-        command_line.extend(quote(std::ffi::OsStr::new(arg)));
-    }
-    let mut command_line: Vec<u16> = command_line.into_iter().chain([0]).collect();
-    let cwd_wide: Vec<u16> = cwd.as_os_str().encode_wide().chain([0]).collect();
-
-    let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
-    startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
-    let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-
-    let created = unsafe {
-        CreateProcessW(
-            ptr::null(),
-            command_line.as_mut_ptr(),
-            ptr::null(),
-            ptr::null(),
-            FALSE,
-            DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
-            ptr::null(),
-            cwd_wide.as_ptr(),
-            &startup,
-            &mut process,
-        )
-    };
-    if created == 0 {
-        let error = std::io::Error::last_os_error();
-        bail!("重新启动 {} 失败: {error}", exe.display());
-    }
-    unsafe {
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
-    }
-    Ok(process.dwProcessId)
-}
-
-#[cfg(unix)]
-fn spawn_daemon(exe: &Path, cwd: &Path) -> Result<u32> {
-    use std::os::unix::process::CommandExt;
-
-    let mut command = Command::new(exe);
-    command
-        .args(["daemon", "start"])
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    // 独立进程组：替身退出不会带走新守护进程
-    command.process_group(0);
-    let child = command
-        .spawn()
-        .with_context(|| format!("重新启动 {} 失败", exe.display()))?;
-    Ok(child.id())
+    let args = [std::ffi::OsString::from("daemon"), "start".into()];
+    crate::relaunch::spawn_detached(exe, &args, cwd)
 }
 
 fn log(message: &str) {

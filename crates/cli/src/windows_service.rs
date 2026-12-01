@@ -53,6 +53,8 @@ fn set_status(
 
 fn run_service_inner(config_path: &std::path::Path) -> windows_service::Result<()> {
     let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
+    // 面板重启与 SCM 停止走同一个落点：都让主循环退出，再由 graceful_shutdown 决定是否拉起继任者。
+    let restart_stop_tx = shutdown_tx.clone();
 
     let event_handler = move |control_event| -> ServiceControlHandlerResult {
         match control_event {
@@ -78,7 +80,13 @@ fn run_service_inner(config_path: &std::path::Path) -> windows_service::Result<(
     let rt = tokio::runtime::Runtime::new().expect("无法创建 tokio runtime");
     rt.block_on(async {
         // 日志初始化 (文件层为主，服务无控制台) 统一在 daemon::run_core 内完成
-        let handles = match crate::daemon::run_core(config_path, None).await {
+        let mut handles = match crate::daemon::run_core(
+            config_path,
+            None,
+            crate::relaunch::Host::WindowsService(SERVICE_NAME.to_string()),
+        )
+        .await
+        {
             Ok(h) => h,
             Err(e) => {
                 tracing::error!("启动核心失败: {}", e);
@@ -100,6 +108,21 @@ fn run_service_inner(config_path: &std::path::Path) -> windows_service::Result<(
             0,
             Duration::default(),
         );
+
+        // 服务形态的重启不能自己拉起进程：退出后由继任进程执行 sc start，
+        // 因此这里只负责把「要重启」记下来并触发退出。
+        let mut api_restart_rx = handles.api_restart_rx.take();
+        let restart_plan = handles.restart.clone();
+        tokio::spawn(async move {
+            let Some(rx) = api_restart_rx.as_mut() else {
+                return;
+            };
+            if rx.recv().await.is_some() {
+                tracing::info!("收到 API 重启请求 (POST /api/v1/restart)");
+                restart_plan.request();
+                let _ = restart_stop_tx.send(());
+            }
+        });
 
         loop {
             match shutdown_rx.recv_timeout(Duration::from_secs(1)) {

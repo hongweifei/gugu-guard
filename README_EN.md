@@ -685,11 +685,11 @@ flowchart LR
 
 ### Settings Page
 
-The **Settings** view in the WebUI brings `[daemon]` and `[[nodes]]` into the browser: a section nav on the left (daemon / web & access / agent / worker nodes / self-update / raw TOML) and the matching form on the right. Agent definitions and worker nodes are cards you can add and remove.
+The **Settings** view in the WebUI brings `[daemon]` and `[[nodes]]` into the browser: nine sections on the left (daemon / web & access / agent / worker nodes / web servers / databases / certificates / self-update / raw TOML) and the matching form on the right. Agent definitions, worker nodes, web server and database instances, certificate entries and ACME orders are cards you can add and remove.
 
 ```mermaid
 flowchart TB
-    F["Form sections<br/>daemon / web / agent / nodes / update"] --> P["payload: {daemon, nodes}<br/>empty list rows and env keys dropped"]
+    F["Nine section forms<br/>fields and object cards"] --> P["payload: {daemon, nodes}<br/>empty list rows and env keys dropped"]
     R["Raw TOML editor"] --> RP["{raw}"]
     P --> V["POST /config/validate"]
     P --> S["PUT /config<br/>file baseline → merge → validate → write"]
@@ -702,10 +702,11 @@ flowchart TB
 
 - **One validation for both paths** — `AppConfig::problems()` checks field values, agent definitions (enabled with no definition, empty command, illegal env keys), certificate and self-update sections, every process, dependency cycles and unknown keys. The panel's **Validate** button calls `/config/validate`; save recomputes the same list and refuses with 400 plus every reason, leaving the file untouched
 - **Structured saves write two sections** — the body is `{daemon, nodes}`. The server reads the file as the baseline, replaces those two sections and writes back, so the process table always stays as it is on disk. A settings draft therefore cannot overwrite edits made in the process view or through `gugu add`
-- **Save hot-reloads** — the new config is pushed to the runtime right after the write, so changes to the process table, node table and notification targets take effect immediately; `reloaded` reports whether the runtime kept up
+- **Save hot-reloads** — the new config is pushed to the runtime right after the write, so the process table and notification targets take effect immediately; `reloaded` reports whether the runtime kept up. The node table and the subsystems are built at boot, so their changes go through the restart list
 - **Restart list** — `restart_fields()` compares the saved config with the boot snapshot section by section (`daemon.web`, `daemon.api_key`, `daemon.node_name`, `daemon.pid_file`, `daemon.log_dir`, `daemon.agent`, `daemon.webstack`, `daemon.dbstack`, `daemon.certs`, `daemon.update`, `nodes`) and returns the changed ones with readable names. The panel lists each as "takes effect after restart" together with how to restart. There is no restart button: without a service manager a restart would drop the daemon
-- **Raw TOML is kept** — the raw editor is for comments, ordering and sections the form does not cover. It parses before writing, refuses broken text without touching the file, and keeps `<config file>.bak` after a successful write
-- **Shape-preserving writes** — structured saves merge through `toml_edit` against the original document: comments, key order and multi-line arrays survive, only changed values are touched, and saving identical values leaves the file byte-for-byte identical. Sections outside the form (webstack / dbstack / certs instance details, the process table) stay as they are
+- **Raw TOML is kept** — the raw editor is for comments, ordering and sections the form does not cover. It parses before writing, refuses broken text without touching the file, and keeps `<config file>.bak` after a successful write. The top-bar Save in this section is the same action as **Save raw text**
+- **Shape-preserving writes** — structured saves merge through `toml_edit` against the original document: comments, key order and multi-line arrays survive, only changed values are touched, and saving identical values leaves the file byte-for-byte identical. Only the edited `[daemon]` and `[[nodes]]` fields are expanded; every other section stays as it is
+- **Object cards** — worker nodes, web server instances, database instances, certificate entries and ACME orders are object arrays: one card per entry, add and remove immediately, and a renamed identifier follows the card title. Required fields (identifiers, certificate paths) keep an empty string when cleared, so the server reports a readable reason instead of failing deserialization
 - **Write permission reuses `fs_write`** — the same `daemon.web.fs_write` switch as file management. Read-only mode still reads the config and runs validation, disables Save and names the line to flip
 - **Self-lock warning** — turning `fs_write` off and saving moves the page into read-only mode. Recovery means enabling it again plus a restart, or editing `gugu.toml` by hand
 - **Broken configs stay repairable** — `GET /api/v1/config` returns the raw text even when parsing fails (`config` is `null`), and the panel opens the raw editor so the file can be fixed and saved

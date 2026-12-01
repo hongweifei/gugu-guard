@@ -23,9 +23,10 @@
 - **原文保存** — `PUT /api/v1/config/raw` 直接写文本，保留手写注释与顺序；写前先解析，失败不落盘；成功后留 `<配置文件名>.bak`
 - **保形写回** — 结构化保存经 `toml_edit` 按原底稿合并，注释、键顺序与多行数组格式保留；同值保存前后文件逐行一致
 - **解析失败可修** — `GET /api/v1/config` 在解析失败时仍返回原文（`config` 为 `null`），面板直接进原始 TOML 分区修复后保存
-- **写权限** — 复用 `daemon.web.fs_write`；只读时仍可查看与校验，保存禁用并说明开启位置。在设置页关掉 `fs_write` 并保存后进入自锁状态，恢复需开启后重启或手工改文件
+- **写权限独立** — 设置页保存由 `daemon.web.config_write`（默认 `true`）决定，与文件管理的 `fs_write` 解耦：文件管理只读时照样能改配置。生效条件是「开关打开且面板不是对外监听又没有 Key」：`0.0.0.0` 配空 Key 时面板只读，因为任何能访问面板的人都能改守护进程配置
+- **只读给出原因** — `GET /api/v1/config` 新增 `readonly_reason`，面板在顶栏下方原样显示，保存按钮的悬停提示同句；写接口改回 `GuguError::ConfigReadOnly`（403，带原因）。`gugu check` 打印同一结论，命令行与面板不再各说一套
 - **接口与审计** — `GET /api/v1/config`、`PUT /api/v1/config`、`PUT /api/v1/config/raw`、`POST /api/v1/config/validate`；两条保存路径同码 `daemon.config.write`，对象记配置文件路径
-- **测试** — `crates/core/src/tests/config/manage.rs` 五个用例（逐段问题汇总、依赖环、原文写回留注释与备份、坏原文被拒、重启段比对），`crates/server/tests/config.rs` 七个用例（读取声明态与原文、保存不动进程表、校验拦截写入、只读拒绝、原文保真与备份、坏原文不落盘、校验不写盘）
+- **测试** — `crates/core/src/tests/config/manage.rs` 五个用例（逐段问题汇总、依赖环、原文写回留注释与备份、坏原文被拒、重启段比对），`crates/core/src/tests/config/panel.rs` 五个用例（回环免 Key、对外无 Key 只读、配 Key 后恢复可写、空白 Key 等同未配、开关关闭只读），`crates/server/tests/config.rs` 十个用例（读取声明态与原文、保存不动进程表、校验拦截写入、文件只读不影响改配置、开关关闭只读、对外无 Key 只读、对外有 Key 可存、原文保真与备份、坏原文不落盘、校验不写盘）
 
 ### ACP agent 会话
 

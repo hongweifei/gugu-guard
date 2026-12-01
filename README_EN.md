@@ -449,6 +449,7 @@ unknown keys the same way.
 | `daemon.web.fs_roots` | string[] | `[]` | File-management whitelist; empty means unrestricted, otherwise only these roots and their subdirectories |
 | `daemon.web.fs_write` | bool | `false` | Allow file writes (upload, create, rename, copy, delete); read-only mode still browses, previews and downloads |
 | `daemon.web.terminal` | bool | `false` | Enable the built-in WebUI terminal; a non-loopback bind also requires `api_key` |
+| `daemon.web.config_write` | bool | `true` | Allow saving the config from the settings page; inert when bound publicly without `api_key`, leaving the panel read-only |
 | `daemon.webstack.write` | bool | `false` | Allow reloading instances and writing their configs; a non-loopback bind in this mode also requires `api_key` |
 | `daemon.update.enabled` | bool | `true` | Allow checking and installing; when off the update endpoints refuse outright |
 | `daemon.update.provider` | string | `github` | Release source: `github` / `gitee` / `manifest` |
@@ -707,8 +708,8 @@ flowchart TB
 - **Raw TOML is kept** — the raw editor is for comments, ordering and sections the form does not cover. It parses before writing, refuses broken text without touching the file, and keeps `<config file>.bak` after a successful write. The top-bar Save in this section is the same action as **Save raw text**
 - **Shape-preserving writes** — structured saves merge through `toml_edit` against the original document: comments, key order and multi-line arrays survive, only changed values are touched, and saving identical values leaves the file byte-for-byte identical. Only the edited `[daemon]` and `[[nodes]]` fields are expanded; every other section stays as it is
 - **Object cards** — worker nodes, web server instances, database instances, certificate entries and ACME orders are object arrays: one card per entry, add and remove immediately, and a renamed identifier follows the card title. Required fields (identifiers, certificate paths) keep an empty string when cleared, so the server reports a readable reason instead of failing deserialization
-- **Write permission reuses `fs_write`** — the same `daemon.web.fs_write` switch as file management. Read-only mode still reads the config and runs validation, disables Save and names the line to flip
-- **Self-lock warning** — turning `fs_write` off and saving moves the page into read-only mode. Recovery means enabling it again plus a restart, or editing `gugu.toml` by hand
+- **Write permission is its own switch** — saving from the panel is gated only by `daemon.web.config_write` (default `true`), independent of `fs_write`: file management can stay read-only while the config is still editable. The gate is "the switch is on and the panel is not publicly bound without an API key": with `0.0.0.0` and no key the panel is read-only, because anyone who can reach it could rewrite the daemon config. Configure `daemon.api_key` (or `GUGU_API_KEY`), or set `daemon.web.addr` to `127.0.0.1`, to make it writable
+- **Read-only states its reason** — `GET /api/v1/config` returns `readonly_reason`, the panel shows it under the top bar, and the Save tooltip carries the same sentence. `gugu check` prints the same conclusion so the CLI and the panel agree
 - **Broken configs stay repairable** — `GET /api/v1/config` returns the raw text even when parsing fails (`config` is `null`), and the panel opens the raw editor so the file can be fixed and saved
 - **Audit** — both save paths record `daemon.config.write` with the config path as the target
 

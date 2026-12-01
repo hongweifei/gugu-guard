@@ -463,6 +463,7 @@ gugu-guard/
 | `daemon.web.fs_roots` | string[] | `[]` | 文件管理白名单；为空表示不限制，配了只放行这些根目录及其子目录 |
 | `daemon.web.fs_write` | bool | `false` | 是否开放文件管理写操作（上传、新建、改名、复制、删除）；只读时仍可浏览、预览、下载 |
 | `daemon.web.terminal` | bool | `false` | 是否开放 WebUI 内置终端；非回环监听时必须同时配置 `api_key` |
+| `daemon.web.config_write` | bool | `true` | 是否允许在 WebUI 设置页保存配置；对外监听且没有 `api_key` 时这项不生效，面板只读 |
 | `daemon.update.enabled` | bool | `true` | 是否允许检查与安装；关闭后更新接口直接拒绝 |
 | `daemon.update.provider` | string | `github` | 发布信息来源：`github` / `gitee` / `manifest` |
 | `daemon.update.repo` | string | `hongweifei/gugu-guard` | 仓库标识 `owner/name` |
@@ -659,8 +660,8 @@ flowchart TB
 - **原始 TOML 留底** — 「原始 TOML」分区是全文编辑器，适合写注释、调顺序或改表单没覆盖的段。保存前先解析，失败直接拒绝且不动文件；写入成功后留一份 `<配置文件名>.bak`。这个分区的顶栏保存与下方「保存原文」等价，不必在两个按钮之间找
 - **保形写回** — 结构化保存经 `toml_edit` 按原底稿合并：注释、键顺序与多行数组格式都保留，只改实际变动的值，同值保存前后文件逐行一致。表单展开的是 `[daemon]` 与 `[[nodes]]` 的已改字段，其余段落原样留在文件里
 - **对象卡片** — 从节点、Web 服务实例、数据库实例、证书条目与 ACME 订单都是对象数组：一张卡片对应一项，「添加」「删除」即时增删，标识改动同步到卡片标题。实例的必填项（标识、证书路径）留空时保留空串，由服务端校验报出可读原因，避免反序列化失败盖住真正的问题
-- **写权限复用 `fs_write`** — 开关与文件管理共用 `daemon.web.fs_write`。只读时设置页仍可查看配置与跑校验，保存按钮不可用并说明在哪一行开启
-- **自锁提醒** — 在设置页关掉 `fs_write` 并保存后，写配置的能力随之关闭，页面会转入只读。恢复办法是开启后重启，或直接改 `gugu.toml`
+- **写权限独立** — 设置页保存只看 `daemon.web.config_write`（默认 `true`），与文件管理的 `fs_write` 互不影响：文件管理只读的时候照样能改配置。门槛是「开关打开，且面板不是对外监听又没有 API Key 的裸奔状态」：`0.0.0.0` 加空 Key 时面板只读，因为任何能访问面板的人都能改守护进程配置。要让这种情况可写，配置 `daemon.api_key`（或 `GUGU_API_KEY`），或把 `daemon.web.addr` 改成 `127.0.0.1`
+- **只读说清原因** — `GET /api/v1/config` 返回 `readonly_reason`，面板在顶栏下方原样显示，保存按钮的悬停提示也是同一句话。`gugu check` 打印同一行结论，命令行与面板口径一致
 - **配置解析失败也能救** — `GET /api/v1/config` 在解析失败时仍返回原文（`config` 为 `null`），面板直接进原始 TOML 分区，改好保存即恢复
 - **审计** — 两条保存路径都记 `daemon.config.write`，对象是配置文件路径，写入前记录，失败也留痕
 

@@ -65,7 +65,8 @@ enum Command {
         reply: ReplyTx<()>,
     },
     ReloadConfig {
-        config: AppConfig,
+        /// 装箱：整份配置比其余命令大一个量级，直接内联会把每条命令都撑大。
+        config: Box<AppConfig>,
         reply: ReplyTx<()>,
     },
     ReloadFromFile {
@@ -278,7 +279,7 @@ impl SharedManager {
 
     pub async fn reload_config(&self, new_config: &AppConfig) -> Result<()> {
         self.call(|r| Command::ReloadConfig {
-            config: new_config.clone(),
+            config: Box::new(new_config.clone()),
             reply: r,
         })
         .await

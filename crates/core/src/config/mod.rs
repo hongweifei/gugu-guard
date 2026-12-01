@@ -46,6 +46,69 @@ pub const PID_FILE_NAME: &str = "gugu.pid";
 /// 本机在节点表里的固定标识；从节点不能占用这个名字。
 pub const LOCAL_NODE_NAME: &str = "local";
 
+/// 只在启动时构建的配置段：改这些段要重启守护进程才生效。
+#[derive(Debug, Clone, Copy)]
+pub struct ScopeRule {
+    /// 配置文件里的段名，如 `daemon.web`。
+    pub scope: &'static str,
+    /// 面板上的说明。
+    pub label: &'static str,
+}
+
+pub const RESTART_SCOPES: &[ScopeRule] = &[
+    ScopeRule {
+        scope: "daemon.web",
+        label: "监听地址、跨域、文件作用域与终端开关",
+    },
+    ScopeRule {
+        scope: "daemon.api_key",
+        label: "API 认证",
+    },
+    ScopeRule {
+        scope: "daemon.node_name",
+        label: "本机节点名",
+    },
+    ScopeRule {
+        scope: "daemon.pid_file",
+        label: "PID 文件位置",
+    },
+    ScopeRule {
+        scope: "daemon.log_dir",
+        label: "日志目录（已在运行的进程仍写原目录）",
+    },
+    ScopeRule {
+        scope: "daemon.agent",
+        label: "agent 运行时与权限档位",
+    },
+    ScopeRule {
+        scope: "daemon.webstack",
+        label: "Web 服务实例表",
+    },
+    ScopeRule {
+        scope: "daemon.dbstack",
+        label: "数据库实例表",
+    },
+    ScopeRule {
+        scope: "daemon.certs",
+        label: "证书巡检与签发",
+    },
+    ScopeRule {
+        scope: "daemon.update",
+        label: "自更新服务",
+    },
+    ScopeRule {
+        scope: "nodes",
+        label: "从节点表",
+    },
+];
+
+/// 配置文件的备份名：`gugu.toml` → `gugu.toml.bak`。
+fn backup_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".bak");
+    std::path::PathBuf::from(name)
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
@@ -147,6 +210,115 @@ impl AppConfig {
         std::fs::write(path, doc.to_string())
             .map_err(|e| crate::error::GuguError::ConfigError(format!("写入配置文件失败: {e}")))?;
         Ok(())
+    }
+
+    /// 解析配置文本但不动磁盘。
+    ///
+    /// 与 [`AppConfig::load`]、[`AppConfig::write_raw`] 共用同一套规则：
+    /// 收集未知键并统一路径分隔符，解析后的视图与启动时读到的一致。
+    ///
+    /// # Errors
+    /// 文本不是合法 TOML 或字段类型不符时返回 `GuguError::ConfigError`。
+    pub fn parse(raw: &str) -> crate::error::Result<Self> {
+        let mut config: Self = toml::from_str(raw)
+            .map_err(|e| crate::error::GuguError::ConfigError(format!("解析配置失败: {e}")))?;
+        config.unknown_keys = unknown::collect(raw, &config);
+        config.normalize_paths();
+        Ok(config)
+    }
+
+    /// 把原始 TOML 文本写入配置文件，返回解析后的配置。
+    ///
+    /// 与 [`AppConfig::save`] 的分工：`save` 由结构化字段生成文本并按原底稿合并，
+    /// 这里原样落盘调用方给的文本（保留手写注释与顺序）。两条路径都先解析校验，
+    /// 解析失败时不改动磁盘上的文件。
+    ///
+    /// 原文件存在时先复制为 `<文件名>.bak`，便于改错后回滚。
+    ///
+    /// # Errors
+    /// 解析失败、备份失败或写入失败时返回 `GuguError::ConfigError`。
+    pub fn write_raw(path: &std::path::Path, raw: &str) -> crate::error::Result<Self> {
+        let config = Self::parse(raw)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| crate::error::GuguError::ConfigError(format!("创建目录失败: {e}")))?;
+        }
+        if path.exists() {
+            let backup = backup_path(path);
+            std::fs::copy(path, &backup).map_err(|e| {
+                crate::error::GuguError::ConfigError(format!("备份原配置失败: {e}"))
+            })?;
+        }
+        std::fs::write(path, raw)
+            .map_err(|e| crate::error::GuguError::ConfigError(format!("写入配置文件失败: {e}")))?;
+        Ok(config)
+    }
+
+    /// 全部配置问题：空表示可以保存并生效。
+    ///
+    /// 只做形状与取值校验，不探测外部环境（对外地址缺 Key 这类暴露面检查
+    /// 在启动时由服务端执行），因此校验通过不代表重启一定能起来。
+    #[must_use]
+    pub fn problems(&self) -> Vec<String> {
+        let mut problems: Vec<String> = self
+            .unknown_keys
+            .iter()
+            .map(|key| format!("不认识的键 {key}：该项被忽略，请检查拼写与层级"))
+            .collect();
+        if let Err(error) = self.daemon.web.validate() {
+            problems.push(error.to_string());
+        }
+        problems.extend(self.node_problems());
+        problems.extend(self.daemon.agent.problems());
+        if let Err(error) = self.daemon.certs.validate() {
+            problems.push(format!("daemon.certs: {error}"));
+        }
+        if let Err(error) = self.daemon.update.validate() {
+            problems.push(format!("daemon.update: {error}"));
+        }
+        for (name, process) in &self.processes {
+            if let Err(error) = process.validate() {
+                problems.push(format!("processes.{name}: {error}"));
+            }
+        }
+        problems.extend(
+            crate::manager::topological_sort(&self.processes)
+                .err()
+                .map(|error| error.to_string()),
+        );
+        problems
+    }
+
+    /// 相对启动快照需要重启守护进程才生效的配置段。
+    ///
+    /// 热重载只替换进程表、节点表与通知目标；监听地址、认证、文件作用域、
+    /// 各子系统与 agent 运行时都在启动时一次性构建，改这些段必须重启。
+    #[must_use]
+    pub fn restart_fields(&self, running: &Self) -> Vec<&'static str> {
+        RESTART_SCOPES
+            .iter()
+            .filter(|rule| self.scope_digest(rule.scope) != running.scope_digest(rule.scope))
+            .map(|rule| rule.scope)
+            .collect()
+    }
+
+    /// 段内容的可比较摘要：同一段在两次加载下序列化结果一致即视为未改动。
+    fn scope_digest(&self, scope: &str) -> Option<String> {
+        let value = match scope {
+            "daemon.web" => serde_json::to_value(&self.daemon.web),
+            "daemon.api_key" => serde_json::to_value(&self.daemon.api_key),
+            "daemon.node_name" => serde_json::to_value(&self.daemon.node_name),
+            "daemon.pid_file" => serde_json::to_value(&self.daemon.pid_file),
+            "daemon.log_dir" => serde_json::to_value(&self.daemon.log_dir),
+            "daemon.agent" => serde_json::to_value(&self.daemon.agent),
+            "daemon.webstack" => serde_json::to_value(&self.daemon.webstack),
+            "daemon.dbstack" => serde_json::to_value(&self.daemon.dbstack),
+            "daemon.certs" => serde_json::to_value(&self.daemon.certs),
+            "daemon.update" => serde_json::to_value(&self.daemon.update),
+            "nodes" => serde_json::to_value(&self.nodes),
+            _ => return None,
+        };
+        value.ok().map(|value| value.to_string())
     }
 
     pub fn normalize_paths(&mut self) {

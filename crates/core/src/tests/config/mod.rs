@@ -36,6 +36,7 @@ pub(crate) fn minimal_config() -> ProcessConfig {
         log_alert: None,
     }
 }
+mod manage;
 mod nodes;
 mod parse;
 mod paths;

@@ -1,15 +1,20 @@
-// 设置视图：读配置、分区编辑、校验与保存。
+// 设置视图：读配置、分区编辑、校验、保存与重启。
 //
 // 两条保存路径共用同一份校验：结构化表单按字段写回（保留注释的合并），
-// 原始编辑器直接落盘文本。保存后服务端尽量热重载，并交回仍需重启的段。
+// 原始编辑器直接落盘文本。保存后服务端尽量热重载，并交回仍需重启的段；
+// 需要重启时，顶栏的「重启守护进程」直接让本进程优雅停止并拉起继任进程。
 
 import { $, busy, clear, el, show } from '../../ui/dom.js';
 import { api } from '../../core/api.js';
+import { confirmAction } from '../../ui/dialog.js';
 import { reportError } from '../../ui/report.js';
 import { toast } from '../../ui/toast.js';
 import { SECTIONS, pick, put, renderFields } from './fields.js';
 import { renderAgents } from './rows.js';
 import { renderCards } from './cards.js';
+
+/// 重启后整页刷新，用这个键把「刚才重启过」带到新页面。
+const RESTARTED_FLAG = 'gugu_restarted';
 
 const store = {
     data: null,
@@ -21,12 +26,15 @@ const store = {
     raw: '',
     /// 原文编辑器里的草稿，切分区不丢。
     rawEdit: '',
+    /// 已发出重启请求，正在等待进程恢复。
+    restarting: false,
 };
 
 export function initSettings() {
     $('settings-refresh').addEventListener('click', () => load(true));
     $('settings-check').addEventListener('click', check);
     $('settings-save').addEventListener('click', save);
+    $('settings-restart').addEventListener('click', restart);
     $('settings-raw-save').addEventListener('click', saveRaw);
     $('settings-raw-body').addEventListener('input', () => {
         store.rawEdit = $('settings-raw-body').value;
@@ -36,6 +44,10 @@ export function initSettings() {
         $('settings-raw-body').value = store.raw;
         toast('已丢弃原文改动');
     });
+    if (sessionStorage.getItem(RESTARTED_FLAG)) {
+        sessionStorage.removeItem(RESTARTED_FLAG);
+        toast('守护进程已重启', 'success');
+    }
 }
 
 export function settingsActivate() {
@@ -48,12 +60,14 @@ export function settingsReset() {
     store.dirty = false;
     store.loaded = false;
     store.raw = '';
+    store.restarting = false;
     clear($('settings-form'));
     clear($('settings-nav'));
     show($('settings-report'), false);
     show($('settings-readonly'), false);
     $('settings-mode').textContent = '读取中…';
     $('settings-save').disabled = true;
+    updateRestartButton();
 }
 
 async function load(announce) {
@@ -129,6 +143,7 @@ function renderMode() {
     notice.textContent = reason ? `只读原因：${reason}` : '';
     show(notice, Boolean(reason));
     updateSaveButton();
+    updateRestartButton();
 }
 
 function renderSection() {
@@ -191,6 +206,20 @@ function blockedHint() {
     return store.data?.readonly_reason || '设置页当前只读';
 }
 
+/// 重启走与保存同一道门槛：能改配置的人才能让服务停一下。
+function restartBlocked() {
+    if (store.restarting) return '守护进程正在重启';
+    return blockedHint();
+}
+
+function updateRestartButton() {
+    const button = $('settings-restart');
+    button.textContent = store.restarting ? '重启中…' : '重启守护进程';
+    const blocked = restartBlocked();
+    button.disabled = Boolean(blocked);
+    button.title = blocked || '优雅停止后拉起继任进程，面板会短暂断开并自动恢复';
+}
+
 function canWrite() {
     return Boolean(store.data?.path && store.data?.writable);
 }
@@ -232,6 +261,68 @@ function cleanEntries(daemon, path, field) {
         ...entry,
         [field]: (entry[field] || []).map((value) => String(value).trim()).filter(Boolean),
     })));
+}
+
+/// 重启守护进程：优雅停止所有受管子进程后拉起继任进程。
+///
+/// 旧进程退出到新进程监听之间，这个页面的 HTTP 与实时连接都会断；恢复后整页刷新，
+/// 各视图与实时连接一并重建，用户不需要自己刷新。
+async function restart() {
+    const blocked = restartBlocked();
+    if (blocked) {
+        toast(blocked, 'error');
+        return;
+    }
+    const loss = store.dirty ? '设置页有未保存的改动，重启后需要重新填写。' : '';
+    const ok = await confirmAction({
+        title: '重启守护进程',
+        text: `守护进程会先优雅停止所有受管子进程，再由继任进程接管；页面会短暂断开。${loss}`,
+        okText: '重启',
+    });
+    if (!ok) return;
+
+    store.restarting = true;
+    updateRestartButton();
+    $('settings-mode').textContent = '正在重启守护进程…';
+    try {
+        await api('POST', '/restart');
+    } catch (error) {
+        // 进程可能在写出响应前就退出，浏览器只会看到连接断开：那同样说明重启已经开始，
+        // 只有服务端明确给了状态码才算被拒。
+        if (error.status) {
+            store.restarting = false;
+            updateRestartButton();
+            $('settings-mode').textContent = '重启请求被拒绝';
+            reportError(error, '重启失败');
+            return;
+        }
+    }
+    await waitReady();
+}
+
+/// 等守护进程重新可服务；恢复后整页刷新。
+async function waitReady() {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+        await wait(800);
+        try {
+            await api('GET', '/config');
+        } catch (error) {
+            if (error.status === 401) return;
+            continue;
+        }
+        sessionStorage.setItem(RESTARTED_FLAG, '1');
+        location.reload();
+        return;
+    }
+    store.restarting = false;
+    updateRestartButton();
+    $('settings-mode').textContent = '重启后 60 秒内没有恢复';
+    toast('重启后未在 60 秒内恢复，请查看守护进程日志目录', 'error');
+}
+
+function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function check() {
@@ -319,11 +410,11 @@ function renderProblems(problems, restart) {
     renderReport(items);
 }
 
-/// 报告底部固定给一条重启指引：设置页只管写文件，拉起进程交给外部服务管理。
+/// 报告底部固定给一条重启指引：设置页只管写文件，拉起进程交给面板或服务管理器。
 function restartHint() {
     return el('li', {
         class: 'settings-report-item settings-restart-hint',
-        text: '重启方式：gugu daemon stop 后再 gugu daemon start；已注册开机自启的机器直接重启对应服务或系统。',
+        text: '重启方式：点顶栏的「重启守护进程」，或执行 gugu daemon restart；以服务托管时也可用服务管理器重启。',
     });
 }
 

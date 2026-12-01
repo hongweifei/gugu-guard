@@ -549,7 +549,9 @@ pub(crate) fn print_web_instances(instances: &[gugu_core::webstack::InstanceView
         if let Some(problem) = &item.problem {
             println!("{}：{problem}", item.name);
         } else if let Some(error) = &item.config_error {
-            println!("{}：{error}", item.name);
+            println!("{}：读取配置失败：{error}", item.name);
+        } else if let Some(hint) = &item.config_warning {
+            println!("{}：配置提示：{hint}", item.name);
         }
     }
 }

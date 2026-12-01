@@ -123,21 +123,15 @@ fn expand(
         let directive = &directives[index];
         if directive.name == "include" && directive.block.is_none() {
             let pattern = directive.args.first().cloned().unwrap_or_default();
-            let origin = directive.file.clone();
             let files = resolve_include(&pattern, state, warnings);
-            let unmatched = files.is_empty();
             let mut replacement = Vec::new();
             for file in files {
                 if let Some(mut loaded) = load(&file, state, depth + 1, warnings) {
                     replacement.append(&mut loaded);
                 }
             }
-            if replacement.is_empty() && unmatched && !pattern.trim().is_empty() {
-                warnings.push(format!(
-                    "{} 里的 include {pattern} 没有匹配到文件",
-                    origin.display()
-                ));
-            }
+            // 通配符零匹配不算问题：nginx 自己也静默通过，站点目录还没放文件是常态。
+            // 非通配的 include 缺失由 resolve_include 报警。
             directives.splice(index..=index, replacement);
             continue;
         }
@@ -654,6 +648,25 @@ http {
             .warnings
             .iter()
             .any(|text| text.contains("ghost.conf")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_glob_include_without_matches_is_silent() {
+        // nginx 对通配 include 零匹配静默通过，站点目录还没放文件是常态。
+        let dir = temp("glob-empty");
+        write(
+            &dir,
+            "nginx.conf",
+            "http {\n  include streams-enabled/*.conf;\n  server { listen 80; server_name a.test; }\n}\n",
+        );
+        let parsed = parse(&dir.join("nginx.conf")).expect("应能解析");
+        assert_eq!(parsed.sites.len(), 1);
+        assert!(
+            parsed.warnings.is_empty(),
+            "不应产生告警：{:?}",
+            parsed.warnings
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

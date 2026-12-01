@@ -182,7 +182,10 @@ pub struct InstanceView {
     pub listening: Vec<u16>,
     /// 解析到的站点数。详情里同名字段 `sites` 是明细，两个层级不能重名。
     pub site_count: usize,
+    /// 配置文件读不到或主配置语法配不上时给原因；有值时站点数不可信。
     pub config_error: Option<String>,
+    /// 配置能解析但存在需要提醒的地方（某个 include 缺失、语法局部错误），取第一条。
+    pub config_warning: Option<String>,
     pub problem: Option<String>,
 }
 
@@ -369,12 +372,12 @@ impl WebStack {
         } else {
             (self.version_of(instance), probe::status(instance))
         };
-        let (site_count, config_error) = if instance.problem.is_some() {
-            (0, None)
+        let (site_count, config_error, config_warning) = if instance.problem.is_some() {
+            (0, None, None)
         } else {
             match parse(instance) {
-                Ok(parsed) => (parsed.sites.len(), parsed.warnings.first().cloned()),
-                Err(error) => (0, Some(error.to_string())),
+                Ok(parsed) => (parsed.sites.len(), None, parsed.warnings.first().cloned()),
+                Err(error) => (0, Some(error.to_string()), None),
             }
         };
         InstanceView {
@@ -389,6 +392,7 @@ impl WebStack {
             listening: status.listening,
             site_count,
             config_error,
+            config_warning,
             problem: instance.problem.clone(),
         }
     }

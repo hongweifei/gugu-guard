@@ -22,6 +22,7 @@ import { metricsActivate } from './panels/metrics.js';
 import { initAudit } from './views/audit.js';
 import { initTerminal } from './views/terminal.js';
 import { initAgent } from './views/agent/index.js';
+import { initSettings, settingsReset } from './views/settings/index.js';
 import { initUpdate, refreshUpdateBadge } from './panels/update.js';
 import { closeDrawer, initDrawer, openDrawer } from './panels/drawer.js';
 import { initFsPicker } from './forms/fs.js';
@@ -66,6 +67,7 @@ function boot() {
     initAudit();
     initTerminal();
     initAgent();
+    initSettings();
     initUpdate({ onRestarted: afterUpdateRestart });
     initProcessForm({ onSaved: afterSave });
 
@@ -134,6 +136,7 @@ async function switchNode(id) {
     filesReset();
     webstackReset();
     dbstackReset();
+    settingsReset();
     setProcesses([]);
     setStatusFilter('all');
     setGroupFilter(null);

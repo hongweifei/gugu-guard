@@ -5,6 +5,7 @@ import { agentActivate, agentDeactivate } from './agent/index.js';
 import { auditActivate } from './audit.js';
 import { dbstackActivate } from './dbstack/index.js';
 import { filesActivate, filesDeactivate } from './files/index.js';
+import { settingsActivate } from './settings/index.js';
 import { terminalActivate, terminalDeactivate } from './terminal.js';
 import { webstackActivate } from './webstack.js';
 
@@ -78,6 +79,15 @@ export const VIEWS = {
         icon: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="5" width="15" height="11" rx="3"/><circle cx="7.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="12.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><path d="M10 5V2.5"/></svg>',
         enter: agentActivate,
         leave: agentDeactivate,
+    },
+    settings: {
+        order: 8,
+        dom: 'view-settings',
+        title: '设置',
+        sub: '守护进程、访问控制、agent 与更新的配置都在这里管理',
+        tools: [],
+        icon: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>',
+        enter: settingsActivate,
     },
 };
 

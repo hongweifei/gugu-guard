@@ -1424,3 +1424,319 @@
 .agent-empty {
     margin-top: 12px;
 }
+
+/* ── 设置视图 ─────────────────────────────────────────── */
+/* 主从骨架沿用 Web 服务与数据库：左侧分区导航，右侧字段表单。
+   字段按「标签在上、控件在下、说明最后」排两列，宽字段占满整行。 */
+.view-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: calc(100vh - var(--topbar-h));
+    padding-bottom: 16px;
+}
+
+.settings-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+}
+
+.settings-nav-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--speed) var(--ease);
+}
+
+.settings-nav-item:hover {
+    background: var(--bg-hover);
+}
+
+.settings-nav-item[aria-pressed="true"] {
+    background: var(--accent-soft);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.settings-nav-title {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.settings-nav-sub {
+    color: var(--idle);
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.settings-path {
+    margin: 8px 6px 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    color: var(--idle);
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.settings-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.settings-report {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    list-style: none;
+}
+
+.settings-report-item {
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.settings-report-ok {
+    color: var(--ok);
+}
+
+.settings-report-warn {
+    color: var(--warn);
+}
+
+.settings-report-bad {
+    color: var(--bad);
+}
+
+.settings-restart-hint {
+    margin-top: 2px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--line-strong);
+    color: var(--idle);
+}
+
+.settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-raised);
+}
+
+.settings-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.settings-sub {
+    margin: -6px 0 0;
+    color: var(--idle);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.settings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px 18px;
+}
+
+.settings-grid-form {
+    align-items: start;
+}
+
+.settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.settings-field-list,
+.settings-field-agents,
+.settings-field-nodes {
+    grid-column: 1 / -1;
+}
+
+.settings-label {
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.settings-hint {
+    margin: 0;
+    color: var(--idle);
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.settings-input {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 12px;
+}
+
+.settings-input:focus {
+    border-color: var(--accent-line);
+    outline: none;
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.settings-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.settings-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+
+.settings-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.settings-list,
+.settings-agents,
+.settings-nodes {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.settings-list-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.settings-list-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.settings-list-row .settings-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.settings-env-key {
+    flex: 0 0 40% !important;
+}
+
+.settings-empty {
+    margin: 0;
+    color: var(--idle);
+    font-size: 11px;
+}
+
+.settings-add {
+    align-self: flex-start;
+}
+
+.settings-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+}
+
+.settings-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.settings-card-title {
+    font-size: 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.settings-raw {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+}
+
+.settings-raw-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.settings-raw-head .note {
+    margin: 0;
+    max-width: 62ch;
+}
+
+.settings-raw-tools {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 6px;
+}
+
+.settings-raw-body {
+    flex: 1;
+    min-height: 380px;
+    padding: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.65;
+    resize: vertical;
+    tab-size: 2;
+}
+
+.settings-raw-body:focus {
+    border-color: var(--accent-line);
+    outline: none;
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}

@@ -541,6 +541,38 @@
                 </div>
             </div>
         </section>
+
+        <!-- 设置视图 -->
+        <section class="view view-settings" id="view-settings" aria-label="设置" hidden>
+            <div class="master-bar">
+                <p class="note" id="settings-mode">读取中…</p>
+                <div class="master-tools">
+                    <button type="button" class="btn btn-sm" id="settings-refresh">重新读取</button>
+                    <button type="button" class="btn btn-sm" id="settings-check">校验</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="settings-save" disabled>保存并应用</button>
+                </div>
+            </div>
+            <div class="master-body">
+                <aside class="master-side" aria-label="设置分区">
+                    <div class="settings-nav" id="settings-nav"></div>
+                    <p class="settings-path mono" id="settings-path"></p>
+                </aside>
+                <div class="settings-main">
+                    <ul class="settings-report" id="settings-report" hidden></ul>
+                    <div class="settings-form" id="settings-form" role="form" aria-label="设置项"></div>
+                    <div class="settings-raw" id="settings-raw" hidden>
+                        <div class="settings-raw-head">
+                            <span class="note" id="settings-raw-hint">磁盘上的整份文件；保存前会先解析校验，解析失败时不写盘。表单里有未保存的改动时，先切回去保存，避免两处互相覆盖。</span>
+                            <div class="settings-raw-tools">
+                                <button type="button" class="btn btn-sm" id="settings-raw-reset">丢弃改动</button>
+                                <button type="button" class="btn btn-primary btn-sm" id="settings-raw-save">保存原文</button>
+                            </div>
+                        </div>
+                        <textarea class="settings-raw-body mono" id="settings-raw-body" spellcheck="false" aria-label="配置文件原文"></textarea>
+                    </div>
+                </div>
+            </div>
+        </section>
     </main>
 </div>
 

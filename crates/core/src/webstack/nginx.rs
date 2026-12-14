@@ -94,6 +94,16 @@ fn load(
     let Ok(bytes) = std::fs::read(path) else {
         return None;
     };
+    // 以实际读到的字节数为准：元信息拿不到或文件在两步之间变大时，预检会低估。
+    let size = bytes.len() as u64;
+    if state.bytes + size > MAX_BYTES {
+        warnings.push(format!(
+            "展开后的配置超过 {} MiB，{} 未读入",
+            MAX_BYTES / 1024 / 1024,
+            path.display()
+        ));
+        return None;
+    }
     state.files += 1;
     state.bytes += size;
 
@@ -136,7 +146,9 @@ fn expand(
             continue;
         }
         if let Some(block) = directives[index].block.as_mut() {
-            expand(block, state, depth + 1, warnings);
+            // 块嵌套不消耗 include 深度：include 的层数是文件之间的引用链，
+            // 与指令树有多深无关。原来的 `depth + 1` 让 8 层块之后的合法 include 被拒。
+            expand(block, state, depth, warnings);
         }
         index += 1;
     }
@@ -506,18 +518,33 @@ impl<'a> Parser<'a> {
         self.last_line = start;
         let mut word = String::new();
         let mut quote: Option<char> = None;
+        let mut escaped = false;
         while let Some(&ch) = self.chars.get(self.pos) {
             match quote {
-                Some(q) if ch == q => {
-                    quote = None;
-                    self.pos += 1;
-                }
-                Some(_) => {
+                Some(_) if escaped => {
+                    // 反斜杠只保护下一个字符：`\"` 不结束引号，换行照常计数。
                     if ch == '\n' {
                         self.line += 1;
                     }
                     word.push(ch);
+                    escaped = false;
                     self.pos += 1;
+                }
+                Some(q) => {
+                    if ch == '\\' {
+                        word.push(ch);
+                        escaped = true;
+                        self.pos += 1;
+                    } else if ch == q {
+                        quote = None;
+                        self.pos += 1;
+                    } else {
+                        if ch == '\n' {
+                            self.line += 1;
+                        }
+                        word.push(ch);
+                        self.pos += 1;
+                    }
                 }
                 None => {
                     if ch == '"' || ch == '\'' {
@@ -525,8 +552,8 @@ impl<'a> Parser<'a> {
                         self.pos += 1;
                     } else if ch.is_whitespace() || ch == ';' || ch == '{' || ch == '}' {
                         break;
-                    } else if ch == '#' && word.is_empty() {
-                        // 词首的 # 是一行注释，交给外层跳过。
+                    } else if ch == '#' {
+                        // nginx 里 `#` 在引号外任意位置都开始注释（`root /a#b;` 也是）。
                         break;
                     } else {
                         word.push(ch);
@@ -731,6 +758,64 @@ http {
         );
         let parsed = parse(&dir.join("nginx.conf")).expect("应能解析");
         assert_eq!(parsed.sites.len(), 1, "重复 include 只应展开一次");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// include 的深度是文件引用链，不应把指令树的块嵌套也算进去。
+    #[test]
+    fn include_depth_counts_files_not_blocks() {
+        let dir = temp("deep");
+        write(
+            &dir,
+            "sites/a.conf",
+            "server { listen 80; server_name deep.test; }\n",
+        );
+        let mut config = String::new();
+        for _ in 0..10 {
+            config.push_str("nest {\n");
+        }
+        config.push_str("include sites/a.conf;\n");
+        for _ in 0..10 {
+            config.push_str("}\n");
+        }
+        write(&dir, "nginx.conf", &config);
+        let parsed = parse(&dir.join("nginx.conf")).expect("应能解析");
+        assert!(
+            !parsed.warnings.iter().any(|text| text.contains("嵌套超过")),
+            "10 层块里的 include 不该被当成深层 include：{:?}",
+            parsed.warnings
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn escaped_quotes_stay_inside_the_string() {
+        let dir = temp("escape");
+        write(
+            &dir,
+            "nginx.conf",
+            "server { listen 80; server_name \"a\\\"b.test\"; }\n",
+        );
+        let parsed = parse(&dir.join("nginx.conf")).expect("应能解析");
+        assert_eq!(
+            parsed.sites[0].names,
+            vec![r#"a\"b.test"#.to_string()],
+            "反斜杠引号不应提前结束字符串"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// nginx 的 `#` 在引号外任意位置都开始注释，不只是词首。
+    #[test]
+    fn a_hash_starts_a_comment_even_mid_word() {
+        let dir = temp("hash");
+        write(
+            &dir,
+            "nginx.conf",
+            "server { listen 80; server_name a.test#尾注释\n; }\n",
+        );
+        let parsed = parse(&dir.join("nginx.conf")).expect("应能解析");
+        assert_eq!(parsed.sites[0].names, vec!["a.test".to_string()]);
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -51,7 +51,9 @@ pub fn parse(path: &Path) -> Result<Parse, String> {
                 match piece.as_str() {
                     "{" => match pending.take() {
                         Some((address, line)) => {
-                            current = Some(site_from_address(&address, path, &root, line));
+                            // `(name) { ... }` 是可复用的片段，不是站点；整块跳过。
+                            current = (!is_snippet(&address))
+                                .then(|| site_from_address(&address, path, &root, line));
                             depth = 1;
                             opened_at = line;
                         }
@@ -99,6 +101,12 @@ pub fn parse(path: &Path) -> Result<Parse, String> {
         warnings.push("Caddyfile 里没有找到站点块".to_string());
     }
     Ok(Parse { sites, warnings })
+}
+
+/// Caddyfile 片段定义：`(name) { ... }`。
+fn is_snippet(address: &str) -> bool {
+    let address = address.trim();
+    address.starts_with('(') && address.ends_with(')')
 }
 
 /// 站点地址行：`example.com, www.example.com:8080` 或 `:8080`。
@@ -212,11 +220,16 @@ fn tls_files(args: &[&str], root: &Path) -> Option<SiteCert> {
 /// 去掉行尾注释：`#` 只有在行首或前面是空白时才算注释（`#` 可以出现在路径里）。
 fn strip_comment(line: &str) -> &str {
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     let mut previous_space = true;
     for (index, ch) in line.char_indices() {
         match quote {
             Some(current) => {
-                if ch == current {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == current {
                     quote = None;
                 }
             }
@@ -239,10 +252,15 @@ fn split_braces(line: &str) -> Vec<String> {
     let mut current = String::new();
     let mut chars = line.chars().peekable();
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     while let Some(ch) = chars.next() {
         if let Some(current_quote) = quote {
             current.push(ch);
-            if ch == current_quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == current_quote {
                 quote = None;
             }
             continue;
@@ -383,6 +401,26 @@ a.test {
         let parsed = parse_text(&dir, "a.test {\n    root * /srv\n");
         assert!(parsed.warnings.iter().any(|text| text.contains("没有收尾")));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// `(name) { ... }` 是片段定义，不是站点地址。
+    #[test]
+    fn snippet_blocks_are_not_sites() {
+        let dir = temp("snippet");
+        let parsed = parse_text(
+            &dir,
+            "(common) {\n    header X-Test yes\n}\n\na.test {\n    root * /srv\n}\n",
+        );
+        assert_eq!(parsed.sites.len(), 1, "{:?}", parsed.sites);
+        assert_eq!(parsed.sites[0].names, vec!["a.test"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn escaped_quotes_do_not_close_strings_early() {
+        // 反斜杠引号不应结束字符串，因此花括号与 # 都仍在引号内。
+        assert_eq!(split_braces(r#"x "a\"{b" d"#).len(), 1);
+        assert_eq!(strip_comment(r##"x "a\"#b" # tail"##), r##"x "a\"#b" "##);
     }
 
     #[test]

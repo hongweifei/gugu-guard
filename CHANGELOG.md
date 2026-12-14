@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### WebUI 主题与交互
 
 - **深浅双主题** — 侧栏底部版本号旁新增主题菜单，三档可选：跟随系统 / 浅色 / 深色。选择写入浏览器本地存储，下次打开沿用；色板拆成浅色与深色两套完整令牌，原先散落在组件里的硬编码色值全部改为引用令牌，控件边框与正文对比度按 WCAG AA 取值
@@ -340,5 +342,6 @@
 - 默认监听 `0.0.0.0:9090` —— **暴露到公网前请设置 `daemon.api_key` 并限制网络访问**
 - 0.x 期间配置文件名、CLI 参数与 API 形状仍可能调整
 
+[0.3.0]: https://github.com/hongweifei/gugu-guard/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/hongweifei/gugu-guard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hongweifei/gugu-guard/releases/tag/v0.1.0

@@ -271,7 +271,7 @@ gugu remove <name>                # 移除进程
 gugu reload                       # 重新加载配置文件
 gugu update --check               # 检查是否有新版本（不改动任何文件）
 gugu update                       # 下载并安装最新版，等新版本上线后退出
-gugu update --version 0.2.0       # 指定要安装的版本
+gugu update --version 0.3.0       # 指定要安装的版本
 gugu check                        # 校验配置文件（只读，不启动进程）
 gugu status --json                # 以 JSON 输出，便于脚本消费（list 同）
 gugu install                      # 注册开机自启 (--mode task|service|user)

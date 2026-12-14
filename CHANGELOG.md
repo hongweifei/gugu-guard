@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-14
+
+### 修复
+
+- **agent 工作区判定按真实路径比较** —— 请求路径先归一成真实路径再与会话工作目录比较，Windows 的 8.3 短名（如 `RUNNER~1`）与符号链接写法不再被误判为越界，工作区档的写操作与 `session/load` 续接恢复放行
+
 ## [0.3.0] - 2026-12-14
 
 ### WebUI 主题与交互
@@ -342,6 +348,7 @@
 - 默认监听 `0.0.0.0:9090` —— **暴露到公网前请设置 `daemon.api_key` 并限制网络访问**
 - 0.x 期间配置文件名、CLI 参数与 API 形状仍可能调整
 
+[0.3.1]: https://github.com/hongweifei/gugu-guard/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hongweifei/gugu-guard/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/hongweifei/gugu-guard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hongweifei/gugu-guard/releases/tag/v0.1.0

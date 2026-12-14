@@ -258,7 +258,7 @@ gugu remove <name>                # Remove a process
 gugu reload                       # Reload config file
 gugu update --check               # Check for a newer release (changes nothing)
 gugu update                       # Download and install it, wait until the new version is up
-gugu update --version 0.3.0       # Install a specific version
+gugu update --version 0.3.1       # Install a specific version
 gugu check                        # Validate config (read-only, starts nothing)
 gugu status --json                # JSON output for scripts (also: list)
 gugu install                      # Register auto-start (--mode task|service|user)

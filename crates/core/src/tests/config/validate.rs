@@ -198,3 +198,51 @@ port = 8080
         );
     }
 }
+
+// ── 上传大小上限 ────────────────────────────────────────────
+
+mod upload_limit {
+    use crate::config::{AppConfig, WebConfig};
+
+    #[test]
+    fn missing_value_defaults_to_1024_mib() {
+        let config: AppConfig = toml::from_str("").expect("空配置");
+        assert_eq!(config.daemon.web.max_upload_mb, None);
+        assert_eq!(config.daemon.web.max_upload_bytes(), 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn zero_is_legal_and_means_unlimited() {
+        let config: AppConfig = toml::from_str("[daemon.web]\nmax_upload_mb = 0\n").unwrap();
+        assert_eq!(config.daemon.web.max_upload_bytes(), 0);
+        assert!(config.daemon.web.validate().is_ok());
+    }
+
+    #[test]
+    fn one_mib_converts_to_bytes() {
+        let config: AppConfig = toml::from_str("[daemon.web]\nmax_upload_mb = 1\n").unwrap();
+        assert_eq!(config.daemon.web.max_upload_bytes(), 1024 * 1024);
+    }
+
+    #[test]
+    fn beyond_one_tib_blocks_startup() {
+        let config: AppConfig = toml::from_str("[daemon.web]\nmax_upload_mb = 1048577\n").unwrap();
+        assert!(config.daemon.web.validate().is_err());
+        assert!(
+            config
+                .blocking_problems()
+                .iter()
+                .any(|problem| problem.contains("max_upload_mb")),
+            "{:?}",
+            config.blocking_problems()
+        );
+    }
+
+    #[test]
+    fn a_cleared_settings_field_deserializes_to_none() {
+        let web: WebConfig =
+            serde_json::from_value(serde_json::json!({ "max_upload_mb": null })).unwrap();
+        assert_eq!(web.max_upload_mb, None);
+        assert_eq!(web.max_upload_bytes(), 1024 * 1024 * 1024);
+    }
+}

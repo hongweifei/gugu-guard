@@ -31,6 +31,9 @@ pub enum GuguError {
     /// 服务端自身状态不满足请求：与请求内容无关，修好服务端才能成功。
     #[error("{0}")]
     Internal(String),
+    /// 请求体总量超过配置的上传上限：服务端在写盘前或写盘中放弃这次上传。
+    #[error("{0}")]
+    TooLarge(String),
     #[error("文件管理处于只读模式：在 gugu.toml 里把 daemon.web.fs_write 设为 true 才能修改文件")]
     ReadOnly,
     /// 设置页保存被拒：正文说明是哪一条门槛没过。

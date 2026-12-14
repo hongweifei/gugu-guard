@@ -92,6 +92,10 @@ pub struct WebConfig {
     /// 改完直接写盘。对外监听且没有 `api_key` 时这项不生效，面板转入只读。
     #[serde(default = "default_true")]
     pub config_write: bool,
+    /// 单次上传（含分片续传）的累计总量上限，单位 MiB。
+    /// 留空默认 1024；0 表示不限制。
+    #[serde(default)]
+    pub max_upload_mb: Option<u64>,
 }
 
 /// 多数开关的默认值；与 `#[serde(default)]` 的 false 区分开。
@@ -109,6 +113,7 @@ impl Default for WebConfig {
             fs_write: false,
             terminal: false,
             config_write: true,
+            max_upload_mb: None,
         }
     }
 }
@@ -122,6 +127,11 @@ impl WebConfig {
     pub fn validate(&self) -> crate::error::Result<()> {
         use crate::error::GuguError;
 
+        if self.max_upload_mb.is_some_and(|mb| mb > 1_048_576) {
+            return Err(GuguError::ConfigError(
+                "daemon.web.max_upload_mb 不能超过 1048576（1 TiB）；0 表示不限制".into(),
+            ));
+        }
         if self.port == Some(0) {
             return Err(GuguError::ConfigError(
                 "daemon.web.port 不能为 0：端口 0 由系统随机分配，命令行与面板都无法按配置找到它"
@@ -180,6 +190,14 @@ impl WebConfig {
             }
         }
         Ok(())
+    }
+
+    /// 上传上限的字节数；未配置按默认 1024 MiB，0 表示不限制。
+    #[must_use]
+    pub fn max_upload_bytes(&self) -> u64 {
+        self.max_upload_mb
+            .unwrap_or(1024)
+            .saturating_mul(1024 * 1024)
     }
 
     /// 设置页保存配置的门槛：开关打开，且面板不是「对外监听又没有 API Key」。

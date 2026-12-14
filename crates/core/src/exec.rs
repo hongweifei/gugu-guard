@@ -140,6 +140,12 @@ where
         .stdin(Stdio::null())
         .stdout(Stdio::from(file))
         .stderr(Stdio::from(sink));
+    // 独立进程组：超时时要连子进程派生的工具进程一起终止，不能只杀直接子进程。
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     if let Some(dir) = cwd {
         command.current_dir(dir);
     }
@@ -162,8 +168,7 @@ where
             Ok(Some(status)) => break status.code(),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    kill_tree(&mut child);
                     let text = read_text(&log, max_output);
                     let _ = std::fs::remove_file(&log);
                     return Err(format!(
@@ -180,6 +185,7 @@ where
                 std::thread::sleep(POLL);
             }
             Err(e) => {
+                kill_tree(&mut child);
                 let _ = std::fs::remove_file(&log);
                 return Err(format!("等待 {} 结束时出错: {e}", binary.display()));
             }
@@ -204,16 +210,44 @@ fn temp_path() -> std::path::PathBuf {
     std::env::temp_dir().join(format!(".gugu-exec-{}-{nanos}.log", std::process::id()))
 }
 
-/// 读回输出：UTF-8 损坏时按有损转换处理，超长截断并注明。
+/// 终止子进程及其进程树。超时与等待失败都走这里，避免留下仍在写日志的子进程。
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let pid = child.id();
+        // 只杀直接子进程会留下它派生的工具进程；/T 连整棵树一起结束。
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        let pid = child.id();
+        // SAFETY: 进程组在 spawn 时以自身 pid 建立；向整组发 SIGKILL 不涉及内存访问。
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// 读回输出：只读上限以内的字节，避免一条刷屏命令把整份输出读进内存。
 fn read_text(path: &Path, max_output: usize) -> String {
-    let bytes = std::fs::read(path).unwrap_or_default();
-    let clipped = bytes.len() > max_output;
-    let slice = if clipped {
-        &bytes[..max_output]
-    } else {
-        &bytes[..]
+    use std::io::Read;
+
+    let Ok(file) = File::open(path) else {
+        return String::new();
     };
-    let mut text = String::from_utf8_lossy(slice).trim().to_string();
+    let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    let clipped = len > max_output as u64;
+    let mut bytes = Vec::with_capacity(usize::try_from(len.min(max_output as u64)).unwrap_or(0));
+    let _ = file.take(max_output as u64).read_to_end(&mut bytes);
+    let mut text = String::from_utf8_lossy(&bytes).trim().to_string();
     if clipped {
         text.push_str("\n…（输出过长，已截断）");
     }
@@ -296,6 +330,22 @@ mod tests {
         )
         .expect("命令应能执行");
         assert_eq!(exec.text.trim(), "carried");
+    }
+
+    #[test]
+    fn a_runaway_command_is_killed_at_the_deadline() {
+        #[cfg(windows)]
+        let (binary, args) = ("cmd", vec!["/C", "ping -n 30 127.0.0.1 > nul"]);
+        #[cfg(unix)]
+        let (binary, args) = ("sh", vec!["-c", "sleep 30"]);
+        let started = Instant::now();
+        let error =
+            exec(Path::new(binary), args, Duration::from_millis(300)).expect_err("超时应失败");
+        assert!(error.contains("没有结束"), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "必须按超时终止，而不是等命令自己退出"
+        );
     }
 
     #[test]

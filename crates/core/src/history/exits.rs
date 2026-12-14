@@ -334,7 +334,10 @@ fn compact(path: &Path) {
     };
     match crate::atomic::write(path, body.as_bytes()) {
         Ok(()) => tracing::debug!("退出日志已压缩: {}", path.display()),
-        Err(e) => tracing::debug!("压缩退出日志失败 {}: {}", path.display(), e),
+        Err(e) => tracing::warn!(
+            "压缩退出日志失败 {}：{e}；文件继续增长，保留期清理未生效",
+            path.display()
+        ),
     }
 }
 

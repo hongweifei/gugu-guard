@@ -62,7 +62,7 @@ pub(super) fn run(
     if statement.is_empty() {
         return Err(crate::GuguError::BadRequest("语句为空".to_string()));
     }
-    if count_statements(statement) > 1 {
+    if count_statements(instance.engine, statement) > 1 {
         return Err(crate::GuguError::BadRequest(
             "一次只能执行一条语句；分号分隔的多条语句请在客户端里执行".to_string(),
         ));
@@ -140,66 +140,119 @@ fn failed(
     }
 }
 
-/// 语句条数：分号在引号里是值的一部分，不算分隔。
-fn count_statements(statement: &str) -> usize {
+/// 语句条数：分号在引号、字符串与注释里不算分隔，MySQL 的可执行注释 `/*! ... */` 按代码处理。
+fn count_statements(engine: Engine, statement: &str) -> usize {
     let mut count = 0;
     let mut seen = false;
-    let mut quote: Option<char> = None;
-    for ch in statement.chars() {
-        if let Some(active) = quote {
-            if ch == active {
-                quote = None;
+    scan_code(engine, statement, |ch| match ch {
+        ';' => {
+            if seen {
+                count += 1;
+                seen = false;
             }
-            seen = true;
-            continue;
         }
-        match ch {
-            '\'' | '"' | '`' => {
-                quote = Some(ch);
-                seen = true;
-            }
-            ';' => {
-                if seen {
-                    count += 1;
-                    seen = false;
-                }
-            }
-            _ if !ch.is_whitespace() => seen = true,
-            _ => {}
-        }
-    }
+        other if !other.is_whitespace() => seen = true,
+        _ => {}
+    });
     if seen {
         count += 1;
     }
     count
 }
 
-/// 只读判定：按首个关键字。未知关键字按写语句处理，写开关因此无法被绕过。
+/// SQL 里会被 `EXPLAIN ANALYZE`、数据修改 CTE 或 `SELECT ... INTO` 实际执行的写操作。
+const WRITE_WORDS: &[&str] = &[
+    "insert", "update", "delete", "merge", "replace", "create", "drop", "alter", "truncate",
+    "grant", "revoke", "copy", "call", "do", "vacuum", "reindex", "refresh", "attach", "detach",
+    "rename", "lock", "unlock", "set", "reset", "load", "import", "into", "outfile", "dumpfile",
+];
+
+/// SQLite 中带参数也仍然只读的 PRAGMA；其余带 `(...)` 的写法可能改设置（如 `journal_mode(WAL)`）。
+const READ_PRAGMAS: &[&str] = &[
+    "table_info",
+    "table_xinfo",
+    "table_list",
+    "index_info",
+    "index_list",
+    "index_xinfo",
+    "foreign_key_list",
+    "foreign_key_check",
+    "integrity_check",
+    "quick_check",
+    "database_list",
+    "collation_list",
+    "function_list",
+    "module_list",
+    "pragma_list",
+    "compile_options",
+];
+
+/// 只读判定：首个关键字决定语句大类，整句（跳过字符串与注释）不得出现写操作。
+///
+/// 只看首个词不够：`WITH x AS (SELECT ...) DELETE ...`、`EXPLAIN ANALYZE DELETE ...`
+/// 与 `SELECT ... INTO OUTFILE` 都是首词只读、实际写入。整句扫描同时也让 CTE 的
+/// 写关键字不再受「前 32 个词」限制。
 fn is_read_only(engine: Engine, statement: &str) -> bool {
-    let head = head_words(statement);
-    let first = match head.first() {
-        Some(word) => word.as_str(),
-        None => return false,
+    if engine == Engine::Redis {
+        let head: Vec<String> = statement
+            .split_whitespace()
+            .map(str::to_ascii_lowercase)
+            .collect();
+        return redis_read_only(&head);
+    }
+
+    let words = all_words(engine, statement);
+    let Some(first) = words.first().map(String::as_str) else {
+        return false;
     };
+    let writes = words
+        .iter()
+        .any(|word| WRITE_WORDS.contains(&word.as_str()));
+
     match engine {
         Engine::Mysql | Engine::MariaDb => {
             matches!(
                 first,
-                "select" | "show" | "describe" | "desc" | "explain" | "use"
-            ) || with_is_read_only(&head)
+                "select" | "show" | "describe" | "desc" | "explain" | "use" | "with"
+            ) && !writes
         }
         Engine::Postgres => {
-            matches!(first, "select" | "show" | "explain" | "table" | "values")
-                || with_is_read_only(&head)
+            matches!(
+                first,
+                "select" | "show" | "explain" | "table" | "values" | "with"
+            ) && !writes
         }
         Engine::Sqlite => {
-            // `PRAGMA name` 是读取；`PRAGMA name = value` 会改设置。
-            matches!(first, "select" | "explain" | "table" | "values")
-                || (first == "pragma" && !statement.contains('='))
-                || with_is_read_only(&head)
+            if first == "pragma" {
+                return pragma_is_read_only(engine, statement, &words);
+            }
+            matches!(first, "select" | "explain" | "table" | "values" | "with") && !writes
         }
-        Engine::Redis => redis_read_only(&head),
+        Engine::Redis => unreachable!("Redis 在函数开头已经处理"),
     }
+}
+
+/// `PRAGMA` 的只读判定：赋值（`=`）必写；带参数时只认已知的只读 pragma；
+/// 裸写法里少数维护命令（如 `optimize`）也按写处理。
+fn pragma_is_read_only(engine: Engine, statement: &str, words: &[String]) -> bool {
+    let Some(name) = words.get(1).map(String::as_str) else {
+        return false;
+    };
+    if contains_code_char(engine, statement, '=') {
+        return false;
+    }
+    if contains_code_char(engine, statement, '(') {
+        return READ_PRAGMAS.contains(&name);
+    }
+    !matches!(
+        name,
+        "optimize"
+            | "wal_checkpoint"
+            | "incremental_vacuum"
+            | "shrink_memory"
+            | "soft_heap_limit"
+            | "hard_heap_limit"
+    )
 }
 
 /// Redis 的子命令决定只读与否：`CONFIG GET` 读，`CONFIG SET` 写。
@@ -223,51 +276,116 @@ fn redis_read_only(head: &[String]) -> bool {
     }
 }
 
-/// `WITH` 开头的语句要看到写关键字才判写；递归 CTE 与普通 CTE 都是只读。
-fn with_is_read_only(head: &[String]) -> bool {
-    head.first().is_some_and(|word| word == "with")
-        && !head
-            .iter()
-            .any(|word| matches!(word.as_str(), "insert" | "update" | "delete" | "merge"))
-}
-
-/// 首个词与紧随其后的词，用于 `WITH` 判定；注释与括号都跳过。
-fn head_words(statement: &str) -> Vec<String> {
+/// 整句里的词（小写），跳过字符串与注释；用于「任何位置出现写关键字」的判定。
+fn all_words(engine: Engine, statement: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut current = String::new();
-    let mut chars = statement.chars().peekable();
-    while let Some(ch) = chars.next() {
+    scan_code(engine, statement, |ch| {
         if ch.is_alphanumeric() || ch == '_' {
             current.push(ch.to_ascii_lowercase());
-            continue;
-        }
-        if !current.is_empty() {
+        } else if !current.is_empty() {
             words.push(std::mem::take(&mut current));
-            if words.len() >= 32 {
-                break;
-            }
         }
-        // 行注释与块注释里的关键字不参与判定。
-        if ch == '-' && chars.peek() == Some(&'-') {
-            for next in chars.by_ref() {
-                if next == '\n' {
-                    break;
-                }
-            }
-        } else if ch == '/' && chars.peek() == Some(&'*') {
-            let mut prev = '\0';
-            for next in chars.by_ref() {
-                if prev == '*' && next == '/' {
-                    break;
-                }
-                prev = next;
-            }
-        }
-    }
-    if !current.is_empty() && words.len() < 32 {
+    });
+    if !current.is_empty() {
         words.push(current);
     }
     words
+}
+
+/// 字符串与注释之外是否出现某个字符。
+fn contains_code_char(engine: Engine, statement: &str, target: char) -> bool {
+    let mut found = false;
+    scan_code(engine, statement, |ch| {
+        if ch == target {
+            found = true;
+        }
+    });
+    found
+}
+
+/// 按 SQL 词法扫描：字符串、引号标识符与注释内容不交给 `code`；
+/// MySQL 的 `/*! ... */` 是会被执行的注释，其中内容继续按代码扫描。
+fn scan_code(engine: Engine, text: &str, mut code: impl FnMut(char)) {
+    let chars: Vec<char> = text.chars().collect();
+    let mysql = matches!(engine, Engine::Mysql | Engine::MariaDb);
+    let mut index = 0;
+    let mut exec_comment = false;
+    while index < chars.len() {
+        let ch = chars[index];
+        if exec_comment {
+            if ch == '*' && chars.get(index + 1) == Some(&'/') {
+                exec_comment = false;
+                index += 2;
+            } else {
+                code(ch);
+                index += 1;
+            }
+            continue;
+        }
+
+        if matches!(ch, '\'' | '"' | '`') {
+            let quote = ch;
+            index += 1;
+            while index < chars.len() {
+                let inner = chars[index];
+                if mysql && inner == '\\' {
+                    index = (index + 2).min(chars.len());
+                    continue;
+                }
+                if inner == quote {
+                    // SQL 用双写引号表示转义（'it''s'）。
+                    if chars.get(index + 1) == Some(&quote) {
+                        index += 2;
+                        continue;
+                    }
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            continue;
+        }
+
+        if ch == '-' && chars.get(index + 1) == Some(&'-') {
+            // MySQL 的 `--` 后面必须跟空白才算注释；否则是减号表达式。
+            let comment = !mysql
+                || chars
+                    .get(index + 2)
+                    .is_none_or(|next| next.is_whitespace() || next.is_control());
+            if comment {
+                while index < chars.len() && chars[index] != '\n' {
+                    index += 1;
+                }
+                continue;
+            }
+        }
+        if mysql && ch == '#' {
+            while index < chars.len() && chars[index] != '\n' {
+                index += 1;
+            }
+            continue;
+        }
+        if ch == '/' && chars.get(index + 1) == Some(&'*') {
+            if mysql && chars.get(index + 2) == Some(&'!') {
+                index += 3;
+                exec_comment = true;
+                continue;
+            }
+            index += 2;
+            while index < chars.len() {
+                if chars[index] == '*' && chars.get(index + 1) == Some(&'/') {
+                    index += 2;
+                    break;
+                }
+                index += 1;
+            }
+            continue;
+        }
+
+        code(ch);
+        index += 1;
+    }
 }
 
 /// 客户端命令：可执行文件、参数与口令环境变量。
@@ -529,11 +647,59 @@ mod tests {
         ));
     }
 
+    /// 首词只读但实际会写的语句：EXPLAIN ANALYZE、SELECT INTO、可执行注释。
+    #[test]
+    fn read_only_rejects_actions_hidden_behind_read_keywords() {
+        assert!(!is_read_only(
+            Engine::Postgres,
+            "EXPLAIN ANALYZE DELETE FROM t"
+        ));
+        assert!(is_read_only(Engine::Postgres, "EXPLAIN ANALYZE SELECT 1"));
+        assert!(!is_read_only(
+            Engine::Mysql,
+            "SELECT * FROM t INTO OUTFILE '/tmp/x'"
+        ));
+        assert!(!is_read_only(
+            Engine::Postgres,
+            "SELECT * INTO new_table FROM t"
+        ));
+        assert!(!is_read_only(Engine::Mysql, "/*! DELETE FROM t */"));
+        assert!(is_read_only(Engine::Mysql, "/* 注释 */ SELECT 1"));
+        // 字符串里的写关键字只是值，不影响判定。
+        assert!(is_read_only(Engine::Postgres, "SELECT 'delete' AS word"));
+    }
+
+    /// CTE 的写关键字不能靠「出现在前 32 个词之后」藏起来。
+    #[test]
+    fn cte_write_is_found_anywhere_in_the_statement() {
+        let padding = (0..40)
+            .map(|index| format!("col{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let statement = format!("WITH x AS (SELECT {padding}) DELETE FROM t");
+        assert!(!is_read_only(Engine::Postgres, &statement), "{statement}");
+    }
+
+    /// SQLite 的 PRAGMA 带参数写法可以改设置，不能只看有没有 `=`。
+    #[test]
+    fn pragma_arguments_do_not_bypass_the_write_switch() {
+        assert!(!is_read_only(Engine::Sqlite, "PRAGMA journal_mode(WAL)"));
+        assert!(is_read_only(Engine::Sqlite, "PRAGMA table_info(t)"));
+        assert!(is_read_only(Engine::Sqlite, "PRAGMA integrity_check"));
+        assert!(!is_read_only(Engine::Sqlite, "PRAGMA optimize"));
+    }
+
     #[test]
     fn semicolons_inside_quotes_do_not_split_statements() {
-        assert_eq!(count_statements("select ';' as a"), 1);
-        assert_eq!(count_statements("select 1; select 2"), 2);
-        assert_eq!(count_statements("select 1;"), 1);
+        assert_eq!(count_statements(Engine::Postgres, "select ';' as a"), 1);
+        assert_eq!(count_statements(Engine::Postgres, "select 1; select 2"), 2);
+        assert_eq!(count_statements(Engine::Postgres, "select 1;"), 1);
+        // 注释里的分号不算语句分隔；MySQL 的可执行注释里则算。
+        assert_eq!(count_statements(Engine::Postgres, "select 1 -- ;\n"), 1);
+        assert_eq!(
+            count_statements(Engine::Mysql, "select 1 /*! ; delete from t */"),
+            2
+        );
     }
 
     #[test]

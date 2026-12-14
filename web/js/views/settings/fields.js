@@ -106,7 +106,7 @@ export const SECTIONS = [
                 path: 'daemon.web.max_upload_mb',
                 label: '上传大小上限（MiB）',
                 type: 'number',
-                hint: '单次上传与分片续传的累计上限；0 表示不限制。修改后需重启守护进程生效',
+                hint: '单次上传与分片续传的累计上限；留空默认 1024 MiB，0 表示不限制。修改后需重启守护进程生效',
             },
             {
                 path: 'daemon.web.terminal',

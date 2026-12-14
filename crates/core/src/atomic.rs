@@ -143,7 +143,7 @@ fn apply_permissions(
 
         let permissions = match mode {
             Some(mode) => Some(fs::Permissions::from_mode(mode)),
-            None => original.map(|meta| meta.permissions()),
+            None => original.map(fs::Metadata::permissions),
         };
         match permissions {
             Some(permissions) => fs::set_permissions(temp, permissions),

@@ -558,14 +558,6 @@
 .tone-muted { color: var(--idle); }
 .tone-bad { color: var(--bad); }
 
-.groups {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 7px;
-    margin-bottom: var(--sp-3);
-}
-
 .table-wrap {
     position: relative;
     border: 1px solid var(--line);
@@ -595,12 +587,14 @@
     box-shadow: var(--shadow-drawer);
     transform: translateX(100%);
     visibility: hidden;
-    transition: transform .22s var(--ease), visibility .22s var(--ease);
+    /* visibility 不参与时长过渡：打开时立刻可聚焦，关闭时等滑出结束再隐藏。 */
+    transition: transform .22s var(--ease), visibility 0s linear .22s;
 }
 
 .drawer.open {
     transform: translateX(0);
     visibility: visible;
+    transition: transform .22s var(--ease);
 }
 
 .drawer-head {
@@ -712,12 +706,13 @@
     backdrop-filter: blur(2px);
     opacity: 0;
     visibility: hidden;
-    transition: opacity var(--speed) var(--ease), visibility var(--speed) var(--ease);
+    transition: opacity var(--speed) var(--ease), visibility 0s linear var(--speed);
 }
 
 .modal-layer.open {
     opacity: 1;
     visibility: visible;
+    transition: opacity var(--speed) var(--ease);
 }
 
 .modal {
@@ -821,12 +816,13 @@
     background: radial-gradient(90% 70% at 50% 0%, var(--veil-top) 0%, var(--veil-bottom) 70%);
     opacity: 0;
     visibility: hidden;
-    transition: opacity .2s var(--ease), visibility .2s var(--ease);
+    transition: opacity .2s var(--ease), visibility 0s linear .2s;
 }
 
 .login-layer.open {
     opacity: 1;
     visibility: visible;
+    transition: opacity .2s var(--ease);
 }
 
 .toast-host {

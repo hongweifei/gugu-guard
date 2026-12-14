@@ -9,9 +9,6 @@ use super::state::State;
 /// 待投递的通知：`(事件类型, 进程名, 文案)`。
 type Notice = (String, String, String);
 
-/// 待自动重启的进程：`(名称, 重启延迟)`。
-type PendingRestart = (String, std::time::Duration);
-
 /// 已退出且不会再被拉起的进程：`(名称, 退出码, 已重启次数)`。
 type DownExit = (String, Option<i32>, u32);
 
@@ -120,7 +117,7 @@ pub(super) async fn run_monitor_cycle(state: &mut State) {
         }
     }
 
-    let (dead, down) = find_dead(state);
+    let down = find_dead(state);
     for (name, code, restarts) in down {
         let code_txt = code.map_or_else(|| "未知".to_string(), |c| c.to_string());
         events.push((
@@ -131,38 +128,34 @@ pub(super) async fn run_monitor_cycle(state: &mut State) {
             ),
         ));
     }
-    if !dead.is_empty() {
-        // 并行等待各进程的重启延迟，然后依次启动
-        let delays: Vec<(String, tokio::time::Sleep)> = dead
-            .into_iter()
-            .map(|(name, delay)| {
-                tracing::info!("[{}] 准备自动重启，等待 {:?}", name, delay);
-                (name, tokio::time::sleep(delay))
-            })
-            .collect();
-        // 使用 join_all 并行等待所有延迟
-        let names: Vec<String> = delays.iter().map(|(n, _)| n.clone()).collect();
-        futures::future::join_all(delays.into_iter().map(|(_, sl)| sl)).await;
-        // 延迟结束后依次启动（需要 &mut state，无法并行）
-        for name in names {
-            if let Some(proc) = state.processes.get_mut(&name) {
-                if !proc.is_running() {
-                    match proc.start().await {
-                        Ok(()) => {
-                            proc.mark_last_exit_auto_restarted();
-                            let restarts = proc.info().restart_count;
-                            events.push((
-                                notify::EVENT_RECOVERED.to_string(),
-                                name.clone(),
-                                format!(
-                                    "进程 {name} 已被守护进程重新拉起（累计重启 {restarts} 次）"
-                                ),
-                            ));
-                        }
-                        Err(e) => tracing::error!("[{}] 自动重启失败: {}", name, e),
-                    }
-                }
+
+    // 到点的自动重启在这里拉起。等待不再用 `sleep` 占住 actor：过期时间记在每个
+    // 进程上，期间停止/更新照常处理，停止会取消排队（见 `ManagedProcess::stop`）。
+    let now = std::time::Instant::now();
+    let due: Vec<String> = state
+        .processes
+        .iter()
+        .filter(|(_, proc)| proc.restart_pending())
+        .map(|(name, _)| name.clone())
+        .collect();
+    for name in due {
+        let Some(proc) = state.processes.get_mut(&name) else {
+            continue;
+        };
+        if !proc.take_due_restart(now) || proc.is_running() {
+            continue;
+        }
+        match proc.start().await {
+            Ok(()) => {
+                proc.mark_last_exit_auto_restarted();
+                let restarts = proc.info().restart_count;
+                events.push((
+                    notify::EVENT_RECOVERED.to_string(),
+                    name.clone(),
+                    format!("进程 {name} 已被守护进程重新拉起（累计重启 {restarts} 次）"),
+                ));
             }
+            Err(e) => tracing::error!("[{}] 自动重启失败: {}", name, e),
         }
     }
 
@@ -171,9 +164,8 @@ pub(super) async fn run_monitor_cycle(state: &mut State) {
     fire(state, events);
 }
 
-/// 返回需要通知的事件（退出后不再拉起 / 健康判定不健康 / 重启成功）。
-fn find_dead(state: &mut State) -> (Vec<PendingRestart>, Vec<DownExit>) {
-    let mut dead = Vec::new();
+/// 返回需要通知的「不再拉起」事件；可自动重启的进程只排一次到点重启，不阻塞监控循环。
+fn find_dead(state: &mut State) -> Vec<DownExit> {
     let mut down = Vec::new();
     for (name, proc) in &mut state.processes {
         if proc.is_running() && !proc.check_alive() {
@@ -181,14 +173,16 @@ fn find_dead(state: &mut State) -> (Vec<PendingRestart>, Vec<DownExit>) {
             if proc.should_auto_restart() {
                 proc.set_status(ProcessStatus::Restarting);
                 proc.mark_crash_restart();
-                dead.push((name.clone(), proc.restart_delay()));
+                let delay = proc.restart_delay();
+                proc.schedule_restart_after(delay);
+                tracing::info!("[{}] 准备自动重启，等待 {:?}", name, delay);
             } else {
                 // 不会再被拉起：这一次退出必须通知到人
                 down.push((name.clone(), last_code, proc.info().restart_count));
             }
         }
     }
-    (dead, down)
+    down
 }
 
 /// 依赖未就绪导致下游没有启动：这类"什么都没发生"的失败必须主动通知，

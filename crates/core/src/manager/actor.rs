@@ -175,6 +175,7 @@ async fn do_add(
     config: ProcessConfig,
     start_now: bool,
 ) -> Result<()> {
+    crate::config::validate_process_name(&name)?;
     if state.processes.contains_key(&name) {
         return Err(GuguError::ConfigError(format!("进程 '{name}' 已存在")));
     }
@@ -201,6 +202,13 @@ async fn do_update(
         return Err(GuguError::ProcessNotFound(name.to_string()));
     }
     config.validate()?;
+    // 改名冲突与非法名称必须在停进程之前判断：先停后查会把旧进程白白停掉。
+    if let Some(new) = new_name.as_deref() {
+        crate::config::validate_process_name(new)?;
+        if new != name && state.processes.contains_key(new) {
+            return Err(GuguError::ConfigError(format!("进程 '{new}' 已存在")));
+        }
+    }
 
     let was_running = state.processes[name].is_running();
     let needs_restart = force_restart || !state.processes[name].config().runtime_fields_eq(&config);
@@ -221,29 +229,29 @@ async fn do_update(
         .expect("已验证存在")
         .set_config(config);
 
-    if let Some(ref new) = new_name {
-        if new != name {
-            if state.processes.contains_key(new) {
-                return Err(GuguError::ConfigError(format!("进程 '{new}' 已存在")));
-            }
-            // SAFETY: name 已验证存在，且 new 不存在
+    let target = match new_name {
+        Some(new) if new != name => {
+            // SAFETY: name 已验证存在，且 new 不冲突
             let mut proc = state.processes.remove(name).expect("已验证存在");
             proc.rename(new.clone());
             state.processes.insert(new.clone(), proc);
             // 历史跟着改名走，否则改名后可用率与指标序列都断档
-            state.history.rename(name, new);
+            state.history.rename(name, &new);
             tracing::info!("[{}] 进程已改名为 [{}]", name, new);
+            new
         }
-    }
+        _ => name.to_string(),
+    };
 
-    let target = new_name.as_deref().unwrap_or(name);
+    // 先落盘再拉起：启动失败时配置文件仍是新的，用户修好命令后再点一次重启即可。
+    state.save_config()?;
     if needs_restart && was_running {
-        if let Some(proc) = state.processes.get_mut(target) {
-            let _ = proc.start().await;
+        if let Some(proc) = state.processes.get_mut(&target) {
+            proc.start().await?;
         }
     }
     tracing::info!("[{}] 进程配置已更新", target);
-    state.save_config()
+    Ok(())
 }
 
 async fn do_remove(state: &mut State, name: &str) -> Result<()> {
@@ -318,6 +326,10 @@ fn do_subscribe(state: &State, name: &str) -> Result<broadcast::Receiver<LogEntr
 }
 
 async fn do_reload(state: &mut State, new_config: &AppConfig) -> Result<()> {
+    // 先算出启动顺序再动任何状态：循环依赖要在应用配置之前失败，
+    // 否则进程已经被停掉/移除，错误返回后运行态却只改了一半。
+    let order = crate::manager::topological_sort(&new_config.processes)?;
+
     state.daemon_config = new_config.daemon.clone();
     state.nodes = new_config.nodes.clone();
 
@@ -335,7 +347,9 @@ async fn do_reload(state: &mut State, new_config: &AppConfig) -> Result<()> {
     for name in &to_remove {
         if let Some(proc) = state.processes.get_mut(name) {
             if proc.is_running() {
-                let _ = proc.stop().await;
+                if let Err(error) = proc.stop().await {
+                    tracing::error!("[{}] 停止失败，仍按新配置移除: {}", name, error);
+                }
             }
         }
         state.processes.remove(name);
@@ -343,6 +357,10 @@ async fn do_reload(state: &mut State, new_config: &AppConfig) -> Result<()> {
         tracing::info!("[{}] 进程已移除 (配置重载)", name);
     }
 
+    // 先把配置全部换掉、新进程全部插入，再按拓扑序启动。原实现按 HashMap 顺序
+    // 边插入边启动，依赖的下游可能先于上游启动，`depends_on` 等于没生效。
+    let mut added: Vec<String> = Vec::new();
+    let mut to_restart: Vec<String> = Vec::new();
     for (name, config) in &new_config.processes {
         if let Err(e) = config.validate() {
             tracing::warn!("[{}] 配置验证失败，跳过: {}", name, e);
@@ -354,21 +372,43 @@ async fn do_reload(state: &mut State, new_config: &AppConfig) -> Result<()> {
             let needs_restart = was_running && !proc.config().runtime_fields_eq(&resolved);
             proc.set_config(resolved);
             if needs_restart {
-                let _ = proc.stop().await;
-                let _ = proc.start().await;
-                tracing::info!("[{}] 配置已更新并重启 (配置重载)", name);
+                to_restart.push(name.clone());
+                tracing::info!("[{}] 配置已更新，重启后生效 (配置重载)", name);
             } else {
                 tracing::info!("[{}] 配置已更新 (配置重载)", name);
             }
         } else {
-            let mut proc = ManagedProcess::new(name.clone(), resolved)
+            let proc = ManagedProcess::new(name.clone(), resolved)
                 .with_history(Arc::clone(&state.history))
                 .with_cgroup_base(state.cgroup_base.clone());
-            if config.auto_start {
-                let _ = proc.start().await;
-            }
             state.processes.insert(name.clone(), proc);
+            added.push(name.clone());
             tracing::info!("[{}] 新进程已添加 (配置重载)", name);
+        }
+    }
+
+    // 需要重启的进程先全部停掉，再按依赖顺序拉起：让下游等到上游就绪，
+    // 与首次启动的时序保持一致。
+    for name in &to_restart {
+        if let Some(proc) = state.processes.get_mut(name) {
+            if proc.is_running() {
+                if let Err(error) = proc.stop().await {
+                    tracing::error!("[{}] 热重载停止失败，保持停止状态: {}", name, error);
+                }
+            }
+        }
+    }
+
+    for name in order {
+        let force = to_restart.contains(&name);
+        if !force && !added.contains(&name) {
+            continue;
+        }
+        if let Some(result) = state.start_in_order(&name, force).await {
+            match result {
+                Ok(()) => tracing::info!("[{}] 已按新配置启动 (配置重载)", name),
+                Err(error) => tracing::error!("[{}] 热重载启动失败: {}", name, error),
+            }
         }
     }
     Ok(())
@@ -381,5 +421,15 @@ async fn do_reload_from_file(state: &mut State) -> Result<()> {
         .ok_or_else(|| GuguError::Internal("未配置配置文件路径".into()))?;
     let config = AppConfig::load(&path)?;
     config.warn_unknown_keys();
+    // 与保存、重启同一道门槛：磁盘上的配置起不来时不要半套应用，运行中的进程
+    // 会处于新旧配置混合的状态。未知键只是告警，不算在内。
+    let problems = config.blocking_problems();
+    if !problems.is_empty() {
+        return Err(GuguError::ConfigInvalid(format!(
+            "配置文件有 {} 处问题，未应用：{}",
+            problems.len(),
+            problems.join("；")
+        )));
+    }
     do_reload(state, &config).await
 }

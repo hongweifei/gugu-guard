@@ -53,6 +53,24 @@ fn spawn_test_manager() -> SharedManager {
     crate::manager::start(&config, None)
 }
 
+/// 一条能活几十秒的命令，用于观察运行中进程的停止与重启。
+fn long_running_config() -> ProcessConfig {
+    let mut config = test_config();
+    config.auto_start = false;
+    if cfg!(windows) {
+        config.command = "cmd".to_string();
+        config.args = vec![
+            "/D".to_string(),
+            "/C".to_string(),
+            "ping -n 30 127.0.0.1 > nul".to_string(),
+        ];
+    } else {
+        config.command = "sh".to_string();
+        config.args = vec!["-c".to_string(), "sleep 30".to_string()];
+    }
+    config
+}
+
 fn spawn_test_manager_with_path(dir: &std::path::Path) -> SharedManager {
     let config = AppConfig::default();
     crate::manager::start(&config, Some(dir.join("gugu.toml")))
@@ -252,6 +270,22 @@ mod add_process {
             .await
             .unwrap_err();
         assert!(!err.to_string().is_empty(), "空命令应返回有意义的错误信息");
+    }
+
+    #[tokio::test]
+    async fn rejects_names_that_cannot_be_addressed_by_url() {
+        let mgr = spawn_test_manager();
+        for name in ["a/b", "a\\b", " ", ".."] {
+            let err = mgr
+                .add_process(name.to_string(), test_config(), false)
+                .await
+                .unwrap_err();
+            assert!(
+                err.to_string().contains("进程名"),
+                "{name:?} 应在添加前被拒绝，实际: {err}"
+            );
+        }
+        assert!(mgr.list_processes().is_empty());
     }
 }
 
@@ -527,6 +561,28 @@ mod reload_from_file {
         );
     }
 
+    /// 磁盘配置起不来时不要应用一半：原实现边解析边替换，
+    /// 坏条目被跳过、循环依赖按随机顺序启动。
+    #[tokio::test]
+    async fn refuses_a_broken_file_without_touching_runtime_state() {
+        let dir = crate::tests::support::tempdir();
+        let path = dir.path().join("gugu.toml");
+        let mgr = crate::manager::start(&AppConfig::default(), Some(path.clone()));
+        mgr.add_process("keep".to_string(), test_config(), false)
+            .await
+            .unwrap();
+
+        std::fs::write(
+            &path,
+            "[processes.keep]\ncommand = \"echo keep\"\nauto_start = false\n\n[processes.bad]\ncommand = \"  \"\nauto_start = false\n",
+        )
+        .unwrap();
+        let err = mgr.reload_from_file().await.unwrap_err();
+        assert!(err.to_string().contains("未应用"), "{err}");
+        assert!(mgr.get_process_info("keep").is_some(), "旧进程表应保持不变");
+        assert!(mgr.get_process_info("bad").is_none(), "坏配置不该被应用");
+    }
+
     #[tokio::test]
     async fn reloads_processes_from_file() {
         let dir = crate::tests::support::tempdir();
@@ -645,6 +701,90 @@ mod update_process {
             err.to_string().contains("已存在"),
             "应报已存在，实际: {err}"
         );
+    }
+
+    /// 改名冲突要在改配置之前发现：旧实现先 `set_config` 再报错，
+    /// 失败请求却把进程配置改掉了（且只存在内存里，没有落盘）。
+    #[tokio::test]
+    async fn failed_rename_leaves_the_original_config_alone() {
+        let dir = crate::tests::support::tempdir();
+        let mgr = spawn_test_manager_with_path(dir.path());
+        let mut original = test_config();
+        original.command = "origin".into();
+        mgr.add_process("a".to_string(), original, false)
+            .await
+            .unwrap();
+        mgr.add_process("b".to_string(), test_config(), false)
+            .await
+            .unwrap();
+
+        let mut changed = test_config();
+        changed.command = "changed".into();
+        let err = mgr
+            .update_process("a", changed, Some("b".to_string()), false)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("已存在"), "{err}");
+
+        let saved = mgr
+            .get_process_config("a")
+            .await
+            .unwrap()
+            .expect("a 应仍在");
+        assert_eq!(saved.command, "origin", "失败的更新不得改动原配置");
+    }
+
+    #[tokio::test]
+    async fn rejects_rename_to_an_invalid_name() {
+        let dir = crate::tests::support::tempdir();
+        let mgr = spawn_test_manager_with_path(dir.path());
+        mgr.add_process("a".to_string(), test_config(), false)
+            .await
+            .unwrap();
+
+        let err = mgr
+            .update_process("a", test_config(), Some("x/y".to_string()), false)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("进程名"), "{err}");
+        assert!(mgr.get_process_info("a").is_some(), "原名应保持不变");
+    }
+
+    /// 更新运行中的进程时，新命令起不来必须报错：旧实现 `let _ = start()`
+    /// 把失败吞掉，接口仍回「进程已更新」，进程却停在停止状态。
+    #[tokio::test]
+    async fn reports_when_the_restarted_process_cannot_start() {
+        let dir = crate::tests::support::tempdir();
+        let path = dir.path().join("gugu.toml");
+        let mut config = AppConfig::default();
+        config
+            .processes
+            .insert("svc".to_string(), long_running_config());
+        config.save(&path).unwrap();
+        let mgr = crate::manager::start(&config, Some(path.clone()));
+
+        mgr.start_process("svc").await.unwrap();
+
+        let mut broken = long_running_config();
+        broken.command = "gugu-command-that-does-not-exist-9f2c".into();
+        broken.args.clear();
+        let err = mgr
+            .update_process("svc", broken, None, false)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("启动进程"), "{err}");
+
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("gugu-command-that-does-not-exist-9f2c"),
+            "启动失败时新配置也应已落盘，重启修复后即可生效：\n{saved}"
+        );
+        let info = mgr.get_process_info("svc").expect("进程仍在进程表里");
+        assert_eq!(
+            info.command, "gugu-command-that-does-not-exist-9f2c",
+            "运行态应反映新的配置"
+        );
+        mgr.shutdown();
     }
 }
 

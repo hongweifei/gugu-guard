@@ -47,6 +47,9 @@ pub struct ManagedProcess {
     log_tx: broadcast::Sender<LogEntry>,
     log_tasks: Vec<JoinHandle<()>>,
     last_health_check: Option<std::time::Instant>,
+    /// 崩溃后等待自动拉起的时刻；`None` 表示没有排队的重启。
+    /// 放在进程里而不是监控循环里睡眠：等待期间 actor 仍能处理停止/更新。
+    restart_at: Option<std::time::Instant>,
     /// 最近退出历史（新的在后，上限 MAX_EXIT_HISTORY）。
     exit_history: VecDeque<ExitRecord>,
     /// 进程树资源占用（由监控循环按节拍刷新）。
@@ -82,6 +85,7 @@ impl ManagedProcess {
             log_tx,
             log_tasks: Vec::new(),
             last_health_check: None,
+            restart_at: None,
             exit_history: VecDeque::new(),
             usage: None,
             usage_sampler: UsageSampler::new(),

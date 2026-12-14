@@ -533,6 +533,35 @@ mod exit_history {
         assert_eq!(info.recent_exits[0].code, None, "无退出码时应为 None");
         assert!(!info.recent_exits[0].auto_restarted, "默认未被自动拉起");
     }
+
+    /// 崩溃后等待自动拉起的窗口里，操作者点停止必须取消这次拉起，
+    /// 而不是报「未运行」再被监控循环重新启动。
+    #[tokio::test]
+    async fn stop_cancels_a_pending_auto_restart() {
+        let mut p = ManagedProcess::new("w".into(), test_config());
+        p.set_status(ProcessStatus::Restarting);
+        p.schedule_restart_after(std::time::Duration::from_secs(60));
+        assert!(p.restart_pending());
+
+        p.stop().await.expect("应取消等待中的自动重启");
+        assert!(!p.restart_pending(), "取消后不应再排队");
+        assert!(!p.is_running());
+        assert!(
+            !p.take_due_restart(std::time::Instant::now()),
+            "已取消的重启不应被触发"
+        );
+    }
+
+    #[test]
+    fn a_zero_delay_restart_is_due_immediately() {
+        let mut p = ManagedProcess::new("w".into(), test_config());
+        p.schedule_restart_after(std::time::Duration::ZERO);
+        assert!(p.take_due_restart(std::time::Instant::now()));
+        assert!(
+            !p.take_due_restart(std::time::Instant::now()),
+            "只能取出一次"
+        );
+    }
 }
 
 // ── 直接启动 (缺陷7) Windows 实跑对照 ────────────────────────

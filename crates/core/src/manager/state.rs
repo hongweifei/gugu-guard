@@ -160,43 +160,50 @@ impl State {
         };
 
         for name in order {
-            let (auto_start, depends_on, ready_timeout) = match self.processes.get(&name) {
-                Some(proc) => (
-                    proc.config().auto_start,
-                    proc.config().depends_on.clone(),
-                    std::time::Duration::from_secs(proc.config().ready_timeout_secs),
-                ),
-                None => continue,
-            };
-            if !auto_start {
+            if let Some(Err(e)) = self.start_with_dependencies(&name).await {
+                tracing::error!("自动启动进程 '{}' 失败: {}", name, e);
+            }
+        }
+    }
+
+    /// 按配置启动一个进程：先看 `auto_start`，再等依赖就绪。
+    ///
+    /// 返回 `None` 表示这次不启动（配置里没开自动启动，或依赖未就绪并已发通知）；
+    /// 返回 `Some` 时内容是启动结果。启动顺序由调用方按拓扑序给出。
+    pub(super) async fn start_with_dependencies(&mut self, name: &str) -> Option<Result<()>> {
+        self.start_in_order(name, false).await
+    }
+
+    /// [`Self::start_with_dependencies`] 的内核；`force` 为 true 时忽略 `auto_start`
+    /// （用于热重载里原本就在运行、配置改动后需要拉起的进程）。
+    pub(super) async fn start_in_order(&mut self, name: &str, force: bool) -> Option<Result<()>> {
+        let (auto_start, depends_on, ready_timeout) = match self.processes.get(name) {
+            Some(proc) => (
+                proc.config().auto_start,
+                proc.config().depends_on.clone(),
+                std::time::Duration::from_secs(proc.config().ready_timeout_secs),
+            ),
+            None => return None,
+        };
+        if !auto_start && !force {
+            return None;
+        }
+
+        // 依赖必须真正就绪才拉起本进程，否则失败的下游会让上游"看起来启动成功"
+        for dep in depends_on {
+            if !self.processes.contains_key(&dep) {
                 continue;
             }
-
-            // 依赖必须真正就绪才拉起本进程，否则失败的下游会让上游"看起来启动成功"
-            let mut blocked_by = None;
-            for dep in depends_on {
-                if !self.processes.contains_key(&dep) {
-                    continue;
-                }
-                if !super::ready::wait_dependency(self, &dep, ready_timeout).await {
-                    blocked_by = Some(dep);
-                    break;
-                }
-            }
-            if let Some(dep) = blocked_by {
+            if !super::ready::wait_dependency(self, &dep, ready_timeout).await {
                 tracing::error!(
                     "[{name}] 依赖 [{dep}] 在 {ready_timeout:?} 内未就绪，本进程不启动"
                 );
-                super::monitor::notify_dependency_not_ready(self, &name, &dep);
-                continue;
-            }
-
-            if let Some(proc) = self.processes.get_mut(&name) {
-                if let Err(e) = proc.start().await {
-                    tracing::error!("自动启动进程 '{}' 失败: {}", name, e);
-                }
+                super::monitor::notify_dependency_not_ready(self, name, &dep);
+                return None;
             }
         }
+
+        Some(self.processes.get_mut(name)?.start().await)
     }
 
     pub(super) async fn stop_all(&mut self) {

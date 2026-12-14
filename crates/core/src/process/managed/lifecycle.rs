@@ -54,6 +54,13 @@ impl ManagedProcess {
 
     pub async fn stop(&mut self) -> Result<()> {
         if !self.is_running() {
+            // 崩溃后正处于自动重启等待：停止的意思是取消等待，而不是报「未运行」
+            // 然后让监控循环照旧把它拉起来。
+            if self.restart_at.take().is_some() {
+                self.status = ProcessStatus::Stopped;
+                tracing::info!("[{}] 已取消自动重启", self.name);
+                return Ok(());
+            }
             return Err(GuguError::NotRunning(self.name.clone()));
         }
 
@@ -110,13 +117,36 @@ impl ManagedProcess {
 
         self.child = None;
         self.status = ProcessStatus::Stopped;
+        self.restart_at = None;
         Ok(())
+    }
+
+    /// 排一次自动重启：到点由监控循环拉起，等待期间 actor 不被占住。
+    pub fn schedule_restart_after(&mut self, delay: std::time::Duration) {
+        self.restart_at = Some(std::time::Instant::now() + delay);
+    }
+
+    /// 是否有排队的自动重启。
+    #[must_use]
+    pub fn restart_pending(&self) -> bool {
+        self.restart_at.is_some()
+    }
+
+    /// 是否已到自动重启时刻；取出后不再重复触发。
+    pub fn take_due_restart(&mut self, now: std::time::Instant) -> bool {
+        if self.restart_at.is_some_and(|at| at <= now) {
+            self.restart_at = None;
+            true
+        } else {
+            false
+        }
     }
 
     pub async fn restart(&mut self) -> Result<()> {
         if self.is_running() {
+            // `restart_delay_secs` 只用于崩溃后的自动拉起：手动重启不该让请求
+            // 卡在退避时间里（它还会占住 actor，其他进程操作一起排队）。
             self.stop().await?;
-            tokio::time::sleep(self.restart_delay()).await;
         }
         self.crash_restart_count = 0;
         self.start().await

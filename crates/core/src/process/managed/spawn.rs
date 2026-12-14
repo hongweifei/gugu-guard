@@ -22,6 +22,7 @@ impl ManagedProcess {
         if self.is_running() {
             return Err(GuguError::AlreadyRunning(self.name.clone()));
         }
+        self.restart_at = None;
 
         // 端口预检：端口被别的进程占着时，启动必然失败，先明确告诉用户是谁占的
         if self.config.port_check {

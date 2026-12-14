@@ -1,6 +1,6 @@
 // 确认对话框：Promise 化的「取消 / 确认」，供删除等不可逆操作使用。
 
-import { $ } from './dom.js';
+import { $, focusSoon } from './dom.js';
 import { popOverlay, pushOverlay } from './overlay.js';
 
 let resolver = null;
@@ -43,8 +43,8 @@ export function confirmAction({ title = '确认操作', text = '', okText = '确
 
     el.classList.add('open');
     el.setAttribute('aria-hidden', 'false');
-    ok.focus({ preventScroll: true });
-    pushOverlay('confirm', () => finish(false));
+    focusSoon(ok);
+    pushOverlay('confirm', () => finish(false), el);
 
     return new Promise((resolve) => {
         resolver = resolve;

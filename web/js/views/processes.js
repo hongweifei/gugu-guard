@@ -17,6 +17,7 @@ let hooks = {
 
 let rowKeys = '';
 let floatingMenu = null;
+let menuAnchor = null;
 
 export function initProcesses(config) {
     hooks = { ...hooks, ...config };
@@ -32,7 +33,7 @@ export function initProcesses(config) {
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && floatingMenu) {
             event.stopPropagation();
-            closeMenu();
+            closeMenu(true);
         }
     }, true);
 
@@ -90,11 +91,11 @@ function rowHtml(process) {
         <td class="td-name">
             <div class="name-line">
                 <span class="dot" data-state="${status.key}"></span>
-                <span class="name" data-act="open" title="查看详情">${esc(process.name)}</span>
+                <button type="button" class="name" data-act="open" title="查看详情">${esc(process.name)}</button>
                 ${status.key === 'running' ? '' : `<span class="badge badge-${status.tone}" data-badge="status">${esc(status.text)}</span>`}
             </div>
             <div class="name-under">
-                ${process.group ? `<span class="badge badge-group" data-act="group" title="按分组筛选">${esc(process.group)}</span>` : ''}
+                ${process.group ? `<button type="button" class="badge badge-group" data-act="group" title="按分组筛选">${esc(process.group)}</button>` : ''}
                 <span class="cmd" data-field="cmd" title="${esc(commandLine(process))}">${esc(commandLine(process))}</span>
             </div>
         </td>
@@ -109,7 +110,7 @@ function rowHtml(process) {
                 <button type="button" class="btn" data-act="start" ${status.key === 'running' ? 'disabled' : ''}>启动</button>
                 <button type="button" class="btn" data-act="stop" ${status.key === 'running' ? '' : 'disabled'}>停止</button>
                 <button type="button" class="btn-icon" data-act="logs" title="查看日志" aria-label="查看日志">${icon('logs')}</button>
-                <button type="button" class="btn-icon" data-act="menu" title="更多操作" aria-label="更多操作">${icon('more')}</button>
+                <button type="button" class="btn-icon" data-act="menu" title="更多操作" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>
             </div>
         </td>
     </tr>`;
@@ -239,11 +240,14 @@ function openMenu(anchor, name) {
         items.push({ label: '立即检查', icon: 'health', act: () => hooks.onHealth(name) });
     }
 
-    const menu = el('div', { class: 'menu menu-floating' },
+    const menu = el('div', { class: 'menu menu-floating', role: 'menu', 'aria-label': `${name} 的更多操作` },
         items.map((item) => el('button', {
             type: 'button',
+            role: 'menuitem',
+            tabindex: '-1',
             onclick: () => {
                 closeMenu();
+                anchor.focus({ preventScroll: true });
                 item.act();
             },
         }, [
@@ -255,15 +259,33 @@ function openMenu(anchor, name) {
     menu.append(el('div', { class: 'menu-sep' }));
     menu.append(el('button', {
         type: 'button',
+        role: 'menuitem',
+        tabindex: '-1',
         class: 'danger',
         onclick: () => {
             closeMenu();
+            anchor.focus({ preventScroll: true });
             hooks.onRemove(name);
         },
     }, [
         el('span', { innerHTML: icon('trash', 14) }),
         el('span', { text: '删除进程' }),
     ]));
+
+    menu.addEventListener('keydown', (event) => {
+        const nodes = [...menu.querySelectorAll('[role="menuitem"]')];
+        const index = nodes.indexOf(document.activeElement);
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            nodes[(index + step + nodes.length) % nodes.length]?.focus();
+        } else if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            nodes[event.key === 'Home' ? 0 : nodes.length - 1]?.focus();
+        } else if (event.key === 'Tab') {
+            closeMenu(false);
+        }
+    });
 
     document.body.append(menu);
     const rect = anchor.getBoundingClientRect();
@@ -274,12 +296,17 @@ function openMenu(anchor, name) {
     menu.style.left = `${Math.max(8, left)}px`;
     menu.style.top = `${Math.max(8, top)}px`;
     floatingMenu = menu;
+    menuAnchor = anchor;
     anchor.setAttribute('aria-expanded', 'true');
+    menu.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
 }
 
-function closeMenu() {
+function closeMenu(returnFocus = false) {
     if (!floatingMenu) return;
+    const trigger = menuAnchor;
     floatingMenu.remove();
     floatingMenu = null;
-    document.querySelectorAll('[data-act="menu"][aria-expanded]').forEach((node) => node.removeAttribute('aria-expanded'));
+    menuAnchor = null;
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus && trigger && document.contains(trigger)) trigger.focus({ preventScroll: true });
 }

@@ -1,7 +1,7 @@
 // 版本与更新：查看当前/最新版本、检查、一键安装、调整自动更新策略。
 // 安装会重启守护进程，页面在这期间会短暂掉线，重连成功后回读版本。
 
-import { $, busy, show } from '../ui/dom.js';
+import { $, busy, focusSoon, show } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { fmtBytes, fmtDateTime } from '../core/format.js';
 import { pushOverlay, popOverlay } from '../ui/overlay.js';
@@ -69,15 +69,15 @@ export async function refreshUpdateBadge() {
 }
 
 async function openPanel() {
-    pushOverlay(LAYER, closePanel);
     const layer = $(LAYER);
+    pushOverlay(LAYER, closePanel, layer);
     layer.classList.add('open');
     layer.setAttribute('aria-hidden', 'false');
     render(snapshot);
+    focusSoon($('upd-close'));
     if (!snapshot || !snapshot.checked_at) {
         await runCheck();
     }
-    $('upd-close').focus({ preventScroll: true });
 }
 
 function closePanel() {

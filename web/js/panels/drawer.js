@@ -1,6 +1,6 @@
 // 进程抽屉壳：开关、三个标签页、头部标识与操作。内容由同层 panels 各自渲染。
 
-import { $ } from '../ui/dom.js';
+import { $, focusSoon } from '../ui/dom.js';
 import { popOverlay, pushOverlay } from '../ui/overlay.js';
 import { esc, statusMeta } from '../core/format.js';
 import { currentProcess, selectProcess, state, subscribe } from '../core/state.js';
@@ -18,8 +18,22 @@ export function initDrawer(config) {
         $(`panel-${name}`).hidden = name !== tab;
     }
 
-    document.querySelectorAll('.tabs .tab').forEach((button) => {
+    const tabs = [...document.querySelectorAll('.tabs .tab')];
+    tabs.forEach((button, index) => {
+        button.setAttribute('aria-controls', `panel-${button.dataset.tab}`);
+        button.tabIndex = button.dataset.tab === tab ? 0 : -1;
         button.addEventListener('click', () => setTab(button.dataset.tab));
+        button.addEventListener('keydown', (event) => {
+            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+            let next = null;
+            if (step) next = tabs[(index + step + tabs.length) % tabs.length];
+            else if (event.key === 'Home') next = tabs[0];
+            else if (event.key === 'End') next = tabs[tabs.length - 1];
+            if (!next) return;
+            event.preventDefault();
+            setTab(next.dataset.tab);
+            next.focus();
+        });
     });
 
     $('dr-close').addEventListener('click', closeDrawer);
@@ -65,7 +79,9 @@ function setTab(name) {
     if (!TABS.includes(name)) return;
     tab = name;
     document.querySelectorAll('.tabs .tab').forEach((button) => {
-        button.setAttribute('aria-selected', String(button.dataset.tab === name));
+        const selected = button.dataset.tab === name;
+        button.setAttribute('aria-selected', String(selected));
+        button.tabIndex = selected ? 0 : -1;
     });
     for (const key of TABS) {
         $(`panel-${key}`).hidden = key !== name;
@@ -81,8 +97,9 @@ export function openDrawer(name, targetTab = 'overview') {
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
     open = true;
-    pushOverlay('drawer', closeDrawer);
+    pushOverlay('drawer', closeDrawer, drawer);
     renderHead();
+    focusSoon($('dr-close'));
     if (switched) {
         setTab(targetTab);
         hooks.onOpen(name);

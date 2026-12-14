@@ -203,13 +203,15 @@ export async function renameEntry(entry) {
         okText: '提交',
         hint: '只改名字就写文件名；写完整路径可以把条目移动到别的目录。',
     });
-    if (!to || to === entry.path) return;
+    if (!to) return;
+    const target = targetPath(entry, to);
+    if (!target || target === entry.path) return;
     try {
         const url = `/fs/rename?from=${encodeURIComponent(entry.path)}`;
-        const result = await relocate(url, entry.path, to);
+        const result = await relocate(url, entry.path, target);
         if (!result) return;
-        toast(`已重命名为 ${to}`, 'success');
-        if (entry.path === store.current) openDirectory(parentOf(to));
+        toast(`已重命名为 ${target}`, 'success');
+        if (entry.path === store.current) openDirectory(parentOf(target));
         else await reload();
     } catch (error) {
         reportError(error, '重命名失败');
@@ -224,12 +226,14 @@ export async function copyEntry(entry) {
         okText: '复制',
         hint: '目标已存在时会再确认一次是否覆盖。',
     });
-    if (!to || to === entry.path) return;
+    if (!to) return;
+    const target = targetPath(entry, to);
+    if (!target || target === entry.path) return;
     try {
         const url = `/fs/copy?from=${encodeURIComponent(entry.path)}`;
-        const result = await relocate(url, entry.path, to);
+        const result = await relocate(url, entry.path, target);
         if (!result) return;
-        toast(`已复制到 ${to}`, 'success');
+        toast(`已复制到 ${target}`, 'success');
         await reload();
     } catch (error) {
         reportError(error, '复制失败');
@@ -237,6 +241,15 @@ export async function copyEntry(entry) {
 }
 
 /// 改名与复制共用「先按不覆盖提交，冲突时确认后重试」的流程；用户取消时返回 null。
+/// 提示框允许只写名字；服务端按配置文件所在目录解析相对路径，
+/// 这里统一补成条目所在目录，改名才符合「只改名字」的直觉。
+function targetPath(entry, raw) {
+    const value = raw.trim().replace(/\\/g, '/');
+    if (!value) return '';
+    if (/^(?:[A-Za-z]:\/|\/)/.test(value)) return value;
+    return join(parentOf(entry.path), value);
+}
+
 async function relocate(url, from, to) {
     try {
         return await api('POST', url, { from, to, overwrite: false });

@@ -1,6 +1,6 @@
 // 单行输入对话框：新建目录、新建文件、重命名与「复制到」共用一套输入层。
 
-import { $ } from './dom.js';
+import { $, focusSoon } from './dom.js';
 import { popOverlay, pushOverlay } from './overlay.js';
 
 let resolver = null;
@@ -57,8 +57,8 @@ export function promptText({
 
     layer.classList.add('open');
     layer.setAttribute('aria-hidden', 'false');
-    pushOverlay('prompt', () => finish(null));
-    input.focus({ preventScroll: true });
+    pushOverlay('prompt', () => finish(null), layer);
+    focusSoon(input);
     input.setSelectionRange(value.length, value.length);
 
     return new Promise((resolve) => {

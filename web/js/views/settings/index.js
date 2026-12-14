@@ -336,10 +336,27 @@ async function check() {
         if (problems.length) toast(`发现 ${problems.length} 处问题`, 'error');
         else toast('校验通过，可以保存', 'success');
     } catch (error) {
-        reportError(error, '校验失败');
+        if (error.status !== 401) {
+            const message = readableProblem(error.message);
+            toast(message, 'error');
+            renderProblems([message], []);
+        }
     } finally {
         busy(button, false);
     }
+}
+
+/// 服务端反序列化失败的原文是英文技术细节；常见的是端口超出 u16，
+/// 在面板里换成能照着改的说法，其余错误保留原文。
+function readableProblem(message) {
+    const text = message || '请求失败';
+    const number = text.match(/invalid value: integer `(-?\d+)`, expected (u8|u16|u32|i64|usize)/);
+    if (number) {
+        const range = number[2] === 'u16' ? '允许范围（0–65535）' : (number[2] === 'u8' ? '允许范围（0–255）' : '允许范围');
+        return `字段值 ${number[1]} 超出${range}，请检查端口等数字项`;
+    }
+    if (/Failed to deserialize/i.test(text)) return '配置字段格式或类型不正确，请检查刚修改的选项';
+    return text;
 }
 
 async function save() {
@@ -363,6 +380,10 @@ async function save() {
         busy(button, false);
         // busy 会无条件启用按钮，保存成功后要按「有没有改动」重新落定。
         updateSaveButton();
+        // 保存成功后按钮变为禁用，浏览器会把焦点丢回 body；交给稳定的「校验」按钮。
+        if (button.disabled && document.activeElement === document.body) {
+            $('settings-check').focus({ preventScroll: true });
+        }
     }
 }
 

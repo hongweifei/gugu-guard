@@ -35,10 +35,30 @@ export function toggleClass(node, name, on) {
 }
 
 /// 按钮进入「执行中」：禁用并显示转圈，避免重复提交。
+/// 禁用会立即让按钮失焦，结束时把焦点还回去，键盘用户不会掉到页面开头。
+const busyFocus = new WeakSet();
+
 export function busy(button, on = true) {
     if (!button) return;
+    if (on && document.activeElement === button) busyFocus.add(button);
     button.classList.toggle('loading', on);
     button.disabled = on;
+    if (!on && busyFocus.delete(button) && document.contains(button)
+        && button.getClientRects().length > 0
+        && getComputedStyle(button).visibility !== 'hidden') {
+        button.focus({ preventScroll: true });
+    }
+}
+
+/// 浮层刚加上 .open 时 visibility 还没落到 visible，同步 focus 会被浏览器忽略；
+/// 等一帧再聚焦，视觉上仍是打开即落点。
+export function focusSoon(node, { select = false } = {}) {
+    if (!node) return;
+    requestAnimationFrame(() => {
+        if (!node.isConnected) return;
+        node.focus({ preventScroll: true });
+        if (select && typeof node.select === 'function') node.select();
+    });
 }
 
 export function debounce(fn, wait) {

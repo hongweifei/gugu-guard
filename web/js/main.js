@@ -1,7 +1,7 @@
 // 入口：装配各层模块、切换视图与节点，并把界面动作落到接口调用。
 // 依赖方向单向：core → ui / views / panels / forms → main。
 
-import { $, busy, show } from './ui/dom.js';
+import { $, busy, focusSoon, show } from './ui/dom.js';
 import { api, onUnauthorized } from './core/api.js';
 import { connectLive, disconnectLive } from './core/live.js';
 import {
@@ -11,6 +11,7 @@ import { confirmAction, initConfirm } from './ui/dialog.js';
 import { isUnauthorized, reportError } from './ui/report.js';
 import { toast } from './ui/toast.js';
 import { initTheme } from './ui/theme.js';
+import { popOverlay, pushOverlay } from './ui/overlay.js';
 import { initSidebar, loadNodes, notifyNodeUnreachable, setActiveView } from './views/sidebar.js';
 import { VIEWS, viewAvailable } from './views/registry.js';
 import { focusSearch, initToolbar } from './views/toolbar.js';
@@ -43,7 +44,7 @@ function boot() {
     initSidebar({ onNodeChange: switchNode, onNavigate: navigate });
     initToolbar({ onRefresh: refresh, onAdd: () => openProcessForm() });
     initStats();
-    initGroups();
+    initGroups({ onRefresh: refresh });
     initProcesses({
         onOpen: (name, tab) => openDrawer(name, tab),
         onAction: runAction,
@@ -114,11 +115,13 @@ async function loadProcesses() {
         const list = await api('GET', '/processes');
         setProcesses(list || []);
         showBanner('');
+        return true;
     } catch (error) {
-        if (isUnauthorized(error)) return;
+        if (isUnauthorized(error)) return false;
         setProcesses([]);
         showBanner(`${nodeLabel()} 读不到进程列表：${error.message}`);
         notifyNodeUnreachable(state.nodes.find((node) => node.id === state.node));
+        return false;
     }
 }
 
@@ -126,8 +129,9 @@ async function loadProcesses() {
 async function refresh() {
     const button = $('btn-refresh');
     busy(button, true);
-    await loadProcesses();
+    const ok = await loadProcesses();
     busy(button, false);
+    return ok;
 }
 
 async function switchNode(id) {
@@ -272,10 +276,12 @@ function showLogin() {
     const layer = $('login-layer');
     layer.classList.add('open');
     layer.setAttribute('aria-hidden', 'false');
+    pushOverlay('login', () => {}, layer);
     $('login-error').textContent = '';
+    $('login-error').classList.remove('error');
     const input = $('login-key');
     input.value = '';
-    input.focus();
+    focusSoon(input);
 }
 
 function hideLogin() {
@@ -283,12 +289,16 @@ function hideLogin() {
     const layer = $('login-layer');
     layer.classList.remove('open');
     layer.setAttribute('aria-hidden', 'true');
+    popOverlay('login');
 }
 
 async function submitLogin() {
     const key = $('login-key').value.trim();
     if (!key) {
-        $('login-error').textContent = '请输入 API Key';
+        const hint = $('login-error');
+        hint.textContent = '请输入 API Key';
+        hint.classList.add('error');
+        focusSoon($('login-key'));
         return;
     }
     const button = $('login-submit');
@@ -303,7 +313,10 @@ async function submitLogin() {
         connectLive();
     } catch (error) {
         setApiKey('');
-        $('login-error').textContent = isUnauthorized(error) ? 'API Key 不正确' : (error.message || '认证失败');
+        const hint = $('login-error');
+        hint.textContent = isUnauthorized(error) ? 'API Key 不正确' : (error.message || '认证失败');
+        hint.classList.add('error');
+        focusSoon($('login-key'), { select: true });
     } finally {
         busy(button, false);
     }

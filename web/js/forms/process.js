@@ -1,7 +1,7 @@
 // 进程表单：新建与编辑共用一套字段，提交时拼成 `CreateProcessRequest`。
 // 字段分组交由 forms/ 下的子模块收集，这里只负责编排与提交。
 
-import { $, busy, toggleClass } from '../ui/dom.js';
+import { $, busy, focusSoon, toggleClass } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
 import { popOverlay, pushOverlay } from '../ui/overlay.js';
@@ -61,19 +61,21 @@ export async function openProcessForm(name = null) {
     const layer = $('form-layer');
     layer.classList.add('open');
     layer.setAttribute('aria-hidden', 'false');
-    pushOverlay(LAYER, closeForm);
+    pushOverlay(LAYER, closeForm, layer);
 
     if (!name) {
         setText('pf-name', suggestName());
-        $('pf-name').focus();
-        $('pf-name').select();
+        focusSoon($('pf-name'), { select: true });
         return;
     }
 
+    // 读配置期间先把焦点收进对话框，避免 Tab 还在背后的表格里走。
+    focusSoon($('form-close'));
     busy($('form-submit'), true);
     try {
         const config = await api('GET', `/processes/${encodeURIComponent(name)}/config`);
         fillForm(name, config || {});
+        focusSoon($('pf-name'), { select: true });
     } catch (error) {
         reportError(error, '读取进程配置失败');
         closeForm();
@@ -219,6 +221,7 @@ async function submit(event) {
     }
 
     const button = $('form-submit');
+    let saved = false;
     busy(button, true);
     try {
         if (editing) {
@@ -226,19 +229,23 @@ async function submit(event) {
             const body = buildBody(base || {});
             body.new_name = name === editing.name ? null : name;
             await api('PUT', `/processes/${encodeURIComponent(editing.name)}`, body);
-            toast('进程已更新', 'ok');
+            toast('进程已更新', 'success');
         } else {
             const body = buildBody({});
             body.start_now = body.auto_start;
             await api('POST', `/processes/${encodeURIComponent(name)}`, body);
-            toast('进程已添加', 'ok');
+            toast('进程已添加', 'success');
         }
-        closeForm();
-        if (onSaved) onSaved(name);
+        saved = true;
     } catch (error) {
         reportError(error, '保存失败');
     } finally {
+        // 先让 busy 在表单仍打开时恢复焦点，再关层交给 overlay 回焦触发按钮。
         busy(button, false);
+    }
+    if (saved) {
+        closeForm();
+        if (onSaved) onSaved(name);
     }
 }
 

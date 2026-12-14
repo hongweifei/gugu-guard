@@ -289,6 +289,8 @@ fn unpack_zip(source: &Path, root: &Path, stats: &mut Stats) -> Result<()> {
             stats.skipped += 1;
             continue;
         };
+        // 目录也计入条目上限：大量空目录同样能拖垮文件系统。
+        ensure_room(stats)?;
         if entry.is_dir() {
             fs::create_dir_all(root.join(rel))?;
             stats.dirs += 1;
@@ -328,6 +330,7 @@ fn unpack_tar(source: &Path, kind: ArchiveKind, root: &Path, stats: &mut Stats) 
             stats.skipped += 1;
             continue;
         };
+        ensure_room(stats)?;
         if header_type.is_dir() {
             fs::create_dir_all(root.join(rel))?;
             stats.dirs += 1;
@@ -530,6 +533,32 @@ mod tests {
         assert_eq!(
             rel_path("a/./b.txt"),
             Some(PathBuf::from("a").join("b.txt"))
+        );
+    }
+
+    /// 空目录同样计入条目上限，否则一个只有目录的归档可以无限撑大目标目录树。
+    #[test]
+    fn refuses_archives_with_too_many_empty_directories() {
+        let dir = tempdir();
+        let scope = Scope::new(vec![dir.path().to_path_buf()], true);
+        let archive = dir.path().join("many-dirs.zip");
+        {
+            let file = File::create(&archive).expect("建归档");
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            for index in 0..=MAX_ENTRIES {
+                zip.add_directory(format!("d{index}"), options)
+                    .expect("写目录条目");
+            }
+            zip.finish().expect("收尾");
+        }
+
+        let error =
+            extract(&scope, &slash(&archive), None, false, true).expect_err("超过条目上限应失败");
+        assert!(error.to_string().contains("条目超过"), "{error}");
+        assert!(
+            !dir.path().join("many-dirs").exists(),
+            "失败时不该留下目标目录"
         );
     }
 

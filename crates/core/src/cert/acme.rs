@@ -148,7 +148,7 @@ async fn account(
         .map_err(|error| format!("创建状态目录 {} 失败：{error}", state_dir.display()))?;
     let body = serde_json::to_vec_pretty(&credentials)
         .map_err(|error| format!("序列化账户凭据失败：{error}"))?;
-    std::fs::write(&path, body)
+    crate::atomic::write_private(&path, &body)
         .map_err(|error| format!("写入账户凭据 {} 失败：{error}", path.display()))?;
     Ok(account)
 }

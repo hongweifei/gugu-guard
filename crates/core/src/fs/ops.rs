@@ -176,8 +176,15 @@ fn remove_path(path: &Path, recursive: bool) -> Result<()> {
 
 fn copy_tree(source: &Path, target: &Path) -> Result<()> {
     let meta = std::fs::symlink_metadata(source)?;
+    if meta.file_type().is_symlink() {
+        // `fs::copy` 会跟随链接，把作用域之外的文件内容复制进白名单目录，
+        // 之后就能正常下载。目录里的链接一律拒绝，由用户先处理链接本身。
+        return Err(GuguError::InvalidPath(format!(
+            "目录里有符号链接 {}：复制会读出链接指向的内容，请先删除或改写该链接",
+            source.display()
+        )));
+    }
     if !meta.is_dir() {
-        // 符号链接与普通文件都按内容复制，目标得到一份独立副本。
         std::fs::copy(source, target)?;
         return Ok(());
     }
@@ -262,6 +269,36 @@ mod tests {
         let inside = source.join("inner");
         let error = copy(&scope, &slash(&source), &slash(&inside), false).expect_err("禁止自嵌套");
         assert!(error.to_string().contains("之内"), "{error}");
+    }
+
+    /// 目录里的符号链接不能在复制时被跟随：它可能指向白名单之外，
+    /// 复制后内容就落进了可浏览、可下载的目录。
+    #[test]
+    fn copying_a_tree_refuses_nested_symlinks() {
+        let dir = tempdir();
+        let scope = Scope::new(vec![dir.path().to_path_buf()], true);
+        let source = dir.path().join("src");
+        std::fs::create_dir_all(&source).expect("建目录");
+        let secret = dir.path().join("outside.txt");
+        std::fs::write(&secret, b"secret").expect("写文件");
+        let link = source.join("leak.txt");
+
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&secret, &link).is_ok();
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&secret, &link).is_ok();
+        if !linked {
+            // 未启用开发者模式时普通用户建不了符号链接；该路径只能在有权限的机器上验证。
+            return;
+        }
+
+        let target = dir.path().join("dst");
+        let error = copy(&scope, &slash(&source), &slash(&target), false).expect_err("应拒绝复制");
+        assert!(error.to_string().contains("符号链接"), "{error}");
+        assert!(
+            !target.join("leak.txt").exists(),
+            "链接指向的内容不该被复制出来"
+        );
     }
 
     #[test]

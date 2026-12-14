@@ -157,30 +157,35 @@ async fn renew_one(
     }
 }
 
-/// 把签发结果写到订单指定的路径：先写临时文件，备份旧文件后原子替换。
+/// 把签发结果写到订单指定的路径：先备份旧文件，再原子替换。
 pub fn store(order: &AcmeOrder, issued: &Issued) -> Result<(), String> {
-    replace(&order.key, issued.key_pem.as_bytes())?;
-    replace(&order.cert, issued.cert_pem.as_bytes())?;
+    replace(&order.key, issued.key_pem.as_bytes(), true)?;
+    replace(&order.cert, issued.cert_pem.as_bytes(), false)?;
     Ok(())
 }
 
-fn replace(path: &Path, content: &[u8]) -> Result<(), String> {
+fn replace(path: &Path, content: &[u8], private: bool) -> Result<(), String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent)
         .map_err(|error| format!("创建目录 {} 失败：{error}", parent.display()))?;
-
-    let temp = sibling(path, "gugu-new");
-    std::fs::write(&temp, content)
-        .map_err(|error| format!("写入 {} 失败：{error}", temp.display()))?;
 
     if path.exists() {
         let backup = sibling(path, "gugu-bak");
         std::fs::copy(path, &backup)
             .map_err(|error| format!("备份 {} 失败：{error}", backup.display()))?;
+        // 备份的是同一份敏感内容：私钥备份不能比原文件更宽松。
+        #[cfg(unix)]
+        if let Ok(meta) = std::fs::metadata(path) {
+            let _ = std::fs::set_permissions(&backup, meta.permissions());
+        }
     }
-    std::fs::rename(&temp, path)
-        .map_err(|error| format!("替换 {} 失败：{error}", path.display()))?;
-    Ok(())
+
+    let written = if private {
+        crate::atomic::write_private(path, content)
+    } else {
+        crate::atomic::write(path, content)
+    };
+    written.map_err(|error| format!("替换 {} 失败：{error}", path.display()))
 }
 
 /// 同目录的旁路文件名：`fullchain.pem` → `fullchain.pem.gugu-bak`。

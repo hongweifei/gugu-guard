@@ -78,10 +78,11 @@ impl DbStack {
         // 落盘内容与提交内容必须一致：磁盘满、编码与编辑器差异都可能在读回时暴露。
         let written = std::fs::read(&target);
         if written.ok().as_deref() != Some(content.as_bytes()) {
-            rollback(&target, &original, &backup);
+            let restored = rollback(&target, &original, &backup);
             return Err(GuguError::DbFailed(format!(
-                "{} 写入后再读回的内容与提交内容不一致，已回滚",
-                path_to_forward_slashes(&target)
+                "{} 写入后再读回的内容与提交内容不一致，{}",
+                path_to_forward_slashes(&target),
+                rollback_note(restored, &backup)
             )));
         }
 
@@ -95,9 +96,10 @@ impl DbStack {
                 })
             }
             Err(error) => {
-                rollback(&target, &original, &backup);
+                let restored = rollback(&target, &original, &backup);
                 Err(GuguError::ConfigInvalid(format!(
-                    "写入后巡检失败，已回滚到原内容: {error}"
+                    "写入后巡检失败，{}: {error}",
+                    rollback_note(restored, &backup)
                 )))
             }
         }
@@ -131,9 +133,23 @@ fn reserve_backup(target: &Path) -> crate::Result<PathBuf> {
 }
 
 /// 回滚：原件写回目标文件，同时删掉这次留下的备份。
-fn rollback(target: &Path, original: &[u8], backup: &Path) {
-    let _ = std::fs::write(target, original);
-    let _ = std::fs::remove_file(backup);
+fn rollback(target: &Path, original: &[u8], backup: &Path) -> bool {
+    let restored = std::fs::write(target, original).is_ok();
+    if restored {
+        let _ = std::fs::remove_file(backup);
+    }
+    restored
+}
+
+fn rollback_note(restored: bool, backup: &Path) -> String {
+    if restored {
+        "已回滚到原内容".to_string()
+    } else {
+        format!(
+            "回滚失败；原内容保留在 {}，请手工恢复",
+            path_to_forward_slashes(backup)
+        )
+    }
 }
 
 /// 只保留最近的 [`KEEP_BACKUPS`] 份备份，更早的删掉。

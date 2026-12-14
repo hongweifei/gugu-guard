@@ -148,14 +148,21 @@ impl WebStack {
                 })
             }
             Ok(report) => {
-                rollback(&target, &original, &backup);
-                Err(GuguError::ConfigInvalid(format!(
-                    "写入后校验未通过，已回滚到原内容:\n{}",
-                    report.output
+                let restored = rollback(&target, &original, &backup);
+                Err(GuguError::ConfigInvalid(rollback_message(
+                    restored,
+                    &backup,
+                    &report.output,
                 )))
             }
             Err(error) => {
-                rollback(&target, &original, &backup);
+                if !rollback(&target, &original, &backup) {
+                    tracing::error!(
+                        "回滚 {} 失败；原内容保留在 {}，请手工恢复",
+                        path_to_forward_slashes(&target),
+                        path_to_forward_slashes(&backup)
+                    );
+                }
                 Err(error)
             }
         }
@@ -349,9 +356,30 @@ fn reserve_backup(target: &Path) -> crate::Result<PathBuf> {
     )))
 }
 
-fn rollback(target: &Path, original: &[u8], backup: &Path) {
-    let _ = std::fs::write(target, original);
-    let _ = std::fs::remove_file(backup);
+fn rollback(target: &Path, original: &[u8], backup: &Path) -> bool {
+    let restored = std::fs::write(target, original).is_ok();
+    if restored {
+        let _ = std::fs::remove_file(backup);
+    }
+    restored
+}
+
+fn rollback_note(restored: bool, backup: &Path) -> String {
+    if restored {
+        "已回滚到原内容".to_string()
+    } else {
+        format!(
+            "回滚失败；原内容保留在 {}，请手工恢复",
+            path_to_forward_slashes(backup)
+        )
+    }
+}
+
+fn rollback_message(restored: bool, backup: &Path, output: &str) -> String {
+    format!(
+        "写入后校验未通过，{}:\n{output}",
+        rollback_note(restored, backup)
+    )
 }
 
 /// 只保留最近的 [`KEEP_BACKUPS`] 份备份，更早的删掉。

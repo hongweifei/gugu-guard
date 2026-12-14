@@ -113,7 +113,8 @@ pub fn install(plan: &InstallPlan) -> Result<(), String> {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
-    if plan.target.exists() {
+    let had_target = plan.target.exists();
+    if had_target {
         if plan.backup.exists() {
             std::fs::remove_file(&plan.backup)
                 .map_err(|e| format!("清理旧备份 {} 失败: {e}", plan.backup.display()))?;
@@ -126,16 +127,27 @@ pub fn install(plan: &InstallPlan) -> Result<(), String> {
         })?;
     }
 
-    #[cfg(windows)]
-    std::fs::copy(&plan.staged, &plan.target)
-        .map_err(|e| format!("写入 {} 失败: {e}", plan.target.display()))?;
-
-    #[cfg(unix)]
-    {
+    // 暂存目录与目标同目录，改名是同一文件系统内的原子替换；Windows 上也用改名，
+    // 不再逐字节复制——复制中途失败会留下一个既不能运行、也不是旧版的二进制。
+    let placed = (|| -> Result<(), String> {
         std::fs::rename(&plan.staged, &plan.target)
             .map_err(|e| format!("写入 {} 失败: {e}", plan.target.display()))?;
+        #[cfg(unix)]
         std::fs::set_permissions(&plan.target, std::fs::Permissions::from_mode(0o755))
             .map_err(|e| format!("设置 {} 的可执行权限失败: {e}", plan.target.display()))?;
+        Ok(())
+    })();
+
+    if let Err(error) = placed {
+        // 换入失败时把旧文件放回去：宁可保持旧版本，也不能让守护进程无二进制可执行。
+        if had_target && std::fs::rename(&plan.backup, &plan.target).is_err() {
+            return Err(format!(
+                "{error}；且无法把备份 {} 恢复为 {}，请手工改名",
+                plan.backup.display(),
+                plan.target.display()
+            ));
+        }
+        return Err(error);
     }
 
     if !plan.keep_backup {
@@ -291,6 +303,29 @@ mod tests {
         install(&plan).expect("替换成功");
         assert_eq!(std::fs::read(&target).expect("读目标"), b"new");
         assert_eq!(std::fs::read(&plan.backup).expect("读备份"), b"old");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 暂存文件缺失时换入必然失败：此时必须把旧二进制放回原位。
+    #[test]
+    fn restores_the_old_binary_when_the_new_one_cannot_be_placed() {
+        let dir =
+            std::env::temp_dir().join(format!("gugu-install-rollback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("建目录");
+        let target = dir.join("gugu-test");
+        std::fs::write(&target, b"old").expect("写旧文件");
+        let version = Version::parse("9.9.9").expect("版本");
+        let plan = InstallPlan::new(&target, &version, true);
+        std::fs::create_dir_all(plan.staging_dir()).expect("建暂存目录");
+
+        let error = install(&plan).expect_err("暂存文件不存在时应失败");
+        assert!(error.contains("写入"), "{error}");
+        assert_eq!(
+            std::fs::read(&target).expect("旧文件应已恢复"),
+            b"old",
+            "换入失败必须恢复旧二进制，否则服务重启后无程序可执行"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

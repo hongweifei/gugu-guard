@@ -318,6 +318,32 @@ async fn raw_text_that_cannot_start_leaves_the_file_untouched() {
     );
 }
 
+#[tokio::test]
+async fn unreadable_config_reports_a_problem_not_an_empty_editor() {
+    let dir = tempdir();
+    // 路径是目录：`exists()` 为真，但读取原文必然失败，跨平台可复现。
+    let path = dir.path().join("config-as-directory");
+    std::fs::create_dir_all(&path).expect("建目录");
+
+    let config = AppConfig::default();
+    let shared = gugu_core::manager::start(&config, Some(path.clone()));
+    let state = AppState::new(shared).with_config(Some(path.clone()), &config);
+    let app = gugu_server::api::routes().with_state(state);
+
+    let (status, view) = call(app, "GET", "/api/v1/config", None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["exists"], true, "{view}");
+    assert_eq!(view["raw"], "", "{view}");
+    let problems = view["problems"].as_array().expect("问题清单");
+    assert!(
+        problems.iter().any(|item| item
+            .as_str()
+            .unwrap_or_default()
+            .contains("读取配置文件原文失败")),
+        "读取失败必须出现在 problems 里，否则用户会把空编辑器当成空配置：{view}"
+    );
+}
+
 /// 未知键只是告警（启动也照常运行），不能把设置页的保存永久锁死。
 #[tokio::test]
 async fn unknown_keys_do_not_block_saving() {

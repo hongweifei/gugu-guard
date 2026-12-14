@@ -194,13 +194,33 @@ fn read_view(state: &AppState) -> ConfigView {
         };
     };
     let exists = path.exists();
-    let raw = std::fs::read_to_string(path).unwrap_or_default();
-    let (config, problems) = match AppConfig::load(path) {
-        Ok(config) => {
-            let problems = config.problems();
-            (Some(config), problems)
+    // 存在但读不到（权限、路径是目录、IO 错误）必须给出明确问题：
+    // 原实现把错误吞成空串，编辑器显示空文件，用户一保存就把配置清空。
+    let (raw, config, problems) = if exists {
+        match std::fs::read_to_string(path) {
+            Ok(raw) => match AppConfig::parse(&raw) {
+                Ok(config) => {
+                    let problems = config.problems();
+                    (raw, Some(config), problems)
+                }
+                Err(error) => (raw, None, vec![error.to_string()]),
+            },
+            Err(error) => (
+                String::new(),
+                None,
+                vec![format!(
+                    "读取配置文件原文失败：{}（{error}）",
+                    path.display()
+                )],
+            ),
         }
-        Err(error) => (None, vec![error.to_string()]),
+    } else {
+        // 文件尚不存在（首次启动）不算错误：编辑器给空原文与默认配置。
+        (
+            String::new(),
+            Some(AppConfig::load(path).unwrap_or_default()),
+            Vec::new(),
+        )
     };
     let restart = config
         .as_ref()

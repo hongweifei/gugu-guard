@@ -1087,7 +1087,7 @@ select.control,
     color: var(--fg);
     font-size: var(--text-md);
     pointer-events: auto;
-    animation: slide-in-right .2s var(--ease);
+    animation: slide-up .2s var(--ease);
 }
 
 .toast.success { border-left-color: var(--ok); }
@@ -1096,7 +1096,7 @@ select.control,
 
 .toast.leaving {
     opacity: 0;
-    transform: translateX(12px);
+    transform: translateY(8px);
     transition: opacity .2s var(--ease), transform .2s var(--ease);
 }
 
@@ -1198,8 +1198,9 @@ select.control,
         grid-template-columns: 1fr;
     }
 
+    /* 容器已按 --sp-3 内缩并留出两侧呼吸位，单条提示不再另设上限。 */
     .toast {
-        max-width: calc(100vw - 32px);
+        max-width: none;
     }
 }
 

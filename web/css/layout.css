@@ -828,7 +828,7 @@
 .toast-host {
     position: fixed;
     z-index: 120;
-    top: var(--sp-4);
+    bottom: var(--sp-4);
     right: var(--sp-4);
     display: flex;
     flex-direction: column;
@@ -1020,6 +1020,12 @@
 
     .modal-layer {
         padding: 12px;
+    }
+
+    /* 窄屏提示条左右各留一点边，靠容器宽度兜住，避免越出视口。 */
+    .toast-host {
+        right: var(--sp-3);
+        left: var(--sp-3);
     }
 
     .stat-value {

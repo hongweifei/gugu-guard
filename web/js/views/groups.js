@@ -5,6 +5,7 @@ import { $, clear, el } from '../ui/dom.js';
 import { api } from '../core/api.js';
 import { setGroupFilter, state, subscribe } from '../core/state.js';
 import { toast } from '../ui/toast.js';
+import { icon } from '../ui/icons.js';
 
 export function initGroups() {
     subscribe((reason) => {
@@ -59,21 +60,24 @@ function renderGroups() {
             el('span', { class: 'group-chip-name', text: name }),
             el('span', { class: 'group-chip-count', text: String(count) }),
             el('span', { class: 'group-acts' }, [
-                actionButton('start', '▶', `启动分组 ${name}`, name),
-                actionButton('stop', '■', `停止分组 ${name}`, name),
-                actionButton('restart', '↻', `重启分组 ${name}`, name),
+                actionButton('start', `启动分组 ${name}`, name),
+                actionButton('stop', `停止分组 ${name}`, name),
+                actionButton('restart', `重启分组 ${name}`, name),
             ]),
         ]);
         bar.append(chip);
     }
 }
 
-function actionButton(act, glyph, title, group) {
+/// 分组批量操作沿用进程行的图标，避免用「▶ ■ ↻」这种在不同字体下大小不一的字符。
+const ACTION_ICONS = { start: 'play', stop: 'stop', restart: 'restart' };
+
+function actionButton(act, title, group) {
     return el('button', {
         type: 'button',
         'data-act': act,
         title,
-        text: glyph,
+        html: icon(ACTION_ICONS[act], 12),
         onclick: (event) => {
             event.stopPropagation();
             runGroupAction(act, group);

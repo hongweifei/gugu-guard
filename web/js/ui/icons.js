@@ -10,6 +10,9 @@ const PATHS = {
     trash: '<path d="M5 7h10M8 7V5h4v2M6.5 7l.7 8h5.6l.7-8"/>',
     more: '<circle cx="5" cy="10" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.4" fill="currentColor" stroke="none"/>',
     health: '<path d="M3 10h3l2-4 3 8 2-4h4"/>',
+    sun: '<circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M15.3 4.7L14 6M6 14l-1.3 1.3"/>',
+    moon: '<path d="M16 11.6A6.4 6.4 0 018.4 4a6.5 6.5 0 1011.2 6.5"/>',
+    monitor: '<rect x="3" y="4" width="14" height="9.5" rx="1.6"/><path d="M10 13.5v3M7 16.5h6"/>',
     chevron: '<path d="M7 5l6 5-6 5"/>',
 };
 

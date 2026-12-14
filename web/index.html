@@ -4,6 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>咕咕鸽进程守护</title>
+    <script>
+        // 首帧前落主题：样式表加载前先定下 data-theme，避免浅色系统上闪一帧深色。
+        (function () {
+            var mode = 'system';
+            try { mode = localStorage.getItem('gugu_theme') || 'system'; } catch (error) { /* 读不到就跟随系统 */ }
+            var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+            document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        })();
+    </script>
     <link rel="stylesheet" href="/vendor/xterm.css">
     <link rel="stylesheet" href="/css/tokens.css">
     <link rel="stylesheet" href="/css/layout.css">
@@ -47,6 +57,15 @@
                 <span id="build-info"></span>
                 <i class="update-dot" id="update-dot" hidden></i>
             </button>
+            <div class="theme-switch">
+                <button type="button" class="theme-button" id="theme-button"
+                        aria-haspopup="menu" aria-expanded="false" aria-label="主题设置" title="主题">
+                    <span class="theme-icon" id="theme-icon" aria-hidden="true"></span>
+                    <span class="theme-label" id="theme-label">主题</span>
+                    <svg class="chevron" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.3 7.3a1 1 0 011.4 0L10 10.6l3.3-3.3a1 1 0 111.4 1.4l-4 4a1 1 0 01-1.4 0l-4-4a1 1 0 010-1.4z"/></svg>
+                </button>
+                <div class="theme-menu" id="theme-menu" role="menu" aria-label="主题" hidden></div>
+            </div>
         </div>
     </aside>
 
@@ -227,7 +246,7 @@
                     </header>
                     <p class="files-side-meta mono" id="files-preview-meta"></p>
                     <textarea class="files-editor" id="files-editor" spellcheck="false" placeholder="这个文件是空的，输入内容后点「保存」" hidden></textarea>
-                    <p class="files-hint" id="files-hint">选择左侧文件查看内容</p>
+                    <p class="files-hint" id="files-hint">选择一个文件查看内容</p>
                 </aside>
             </div>
             <div class="files-drop" id="files-drop" hidden>
@@ -535,7 +554,7 @@
                     </div>
 
                     <div class="master-list-empty agent-empty" id="agent-empty">
-                        <strong>选择左侧会话开始对话</strong>
+                        <strong>选择一个会话开始对话</strong>
                         <span>agent 子进程跑在会话所属的节点上，文件与命令都作用于那台机器；权限档位决定它能做什么。</span>
                     </div>
                 </div>

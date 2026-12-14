@@ -1,46 +1,9 @@
 /* 设计令牌与基础重置：颜色、字号、圆角、动效，以及排版基线。
-   组件与布局只引用这里的变量，不直接写色值。 */
+   两套色板只在这里定义，由 html[data-theme] 切换；组件与布局只引用变量，
+   不直接写色值。正文与控件边框都按 WCAG AA 取过对比度：
+   正文 4.5:1，控件边框 3:1。 */
 
 :root {
-    /* 背景层次：sunken（代码块、输入框） < bg（页面） < raised（卡片、抽屉） < hover */
-    --bg-sunken: #080b11;
-    --bg: #0b0f16;
-    --bg-raised: #111722;
-    --bg-hover: #172033;
-    --bg-active: #1d283c;
-    /* 遮罩层：登录页的径向底色，从顶部亮到边缘暗 */
-    --veil-top: #131c2c;
-    --veil-bottom: #070a10;
-
-    --line: #1c2637;
-    --line-strong: #2a3a54;
-    --scroll-hover: #3a4d6b;
-
-    --fg: #e6ecf6;
-    --fg-2: #9aa9c0;
-    --fg-3: #61708a;
-
-    --accent: #4c8dff;
-    --accent-hover: #6da2ff;
-    --accent-soft: rgba(76, 141, 255, .14);
-    --accent-line: rgba(76, 141, 255, .35);
-    /* 落在强调色与危险色上的文字，用同色系的深色保证对比度 */
-    --on-accent: #08111f;
-    --on-bad: #1a0706;
-
-    --ok: #37c07a;
-    --ok-soft: rgba(55, 192, 122, .13);
-    --warn: #e0a33e;
-    --warn-soft: rgba(224, 163, 62, .13);
-    --bad: #f0655d;
-    --bad-soft: rgba(240, 101, 93, .13);
-    --bad-hover: #ff8b84;
-    --info: #49b6e8;
-    --info-soft: rgba(73, 182, 232, .13);
-    --violet: #a78bfa;
-    --violet-soft: rgba(167, 139, 250, .13);
-    --idle: #7c8aa3;
-
     --radius-sm: 7px;
     --radius: 10px;
     --radius-lg: 14px;
@@ -48,14 +11,193 @@
     --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
+    /* 字号节奏：2xs 徽标 / xs 说明 / sm 表头与辅助 / md 正文控件 / base 正文 / lg 标题 /
+       xl 视图标题 / 2xl 统计数字。字号都用 rem，跟随 html 根字号缩放。 */
+    --text-2xs: .68rem;
+    --text-xs: .72rem;
+    --text-sm: .78rem;
+    --text-md: .84rem;
+    --text-base: .9rem;
+    --text-lg: .98rem;
+    --text-xl: 1.05rem;
+    --text-2xl: 1.35rem;
+
+    /* 间距节奏：4 / 8 / 12 / 16 / 20 / 24 / 32，所有块间距都从这里取。 */
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 20px;
+    --sp-6: 24px;
+    --sp-8: 32px;
+
     --sidebar-w: 236px;
-    --topbar-h: 68px;
+    --topbar-h: 64px;
     --drawer-w: min(760px, 72vw);
 
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .35);
-    --shadow: 0 12px 40px rgba(0, 0, 0, .45);
     --ease: cubic-bezier(.2, .7, .3, 1);
     --speed: .16s;
+}
+
+/* ── 深色（默认） ─────────────────────────────────────── */
+html[data-theme="dark"] {
+    color-scheme: dark;
+
+    /* 背景层次：sunken（代码块、输入框、侧栏） < bg（页面） < raised（卡片、抽屉） < hover */
+    --bg-sunken: #080b11;
+    --bg: #0b0f16;
+    --bg-raised: #111722;
+    --bg-hover: #172033;
+    /* 登录页径向底色：顶部略亮，向边缘收暗 */
+    --veil-top: #131c2c;
+    --veil-bottom: #070a10;
+
+    --line: #1f2a3d;
+    --line-strong: #33415a;
+    /* 交互控件的轮廓：与三种表面都保持 3:1 以上 */
+    --line-control: #5b6a82;
+    --line-faint: rgba(31, 42, 61, .7);
+    --scroll-thumb: #2a3a54;
+    --scroll-hover: #3f5270;
+
+    --fg: #e6ecf6;
+    --fg-2: #9aa9c0;
+    --fg-3: #8494ac;
+
+    --accent: #6da2ff;
+    --accent-hover: #93bbff;
+    --accent-active: #4c8dff;
+    --accent-soft: rgba(109, 162, 255, .14);
+    --accent-soft-strong: rgba(109, 162, 255, .24);
+    --accent-line: rgba(109, 162, 255, .38);
+    --accent-ring: rgba(109, 162, 255, .20);
+    /* 落在强调色与危险色上的文字，用同色系的深色保证对比度 */
+    --on-accent: #08111f;
+    --on-bad: #1a0706;
+
+    --ok: #37c07a;
+    --ok-soft: rgba(55, 192, 122, .13);
+    --ok-ring: rgba(55, 192, 122, .18);
+    --warn: #e0a33e;
+    --warn-soft: rgba(224, 163, 62, .13);
+    --warn-row: rgba(224, 163, 62, .12);
+    --bad: #f0655d;
+    --bad-hover: #ff8b84;
+    --bad-soft: rgba(240, 101, 93, .13);
+    --bad-line: rgba(240, 101, 93, .45);
+    --bad-ring: rgba(240, 101, 93, .18);
+    --bad-row: rgba(240, 101, 93, .06);
+    --info: #49b6e8;
+    --info-soft: rgba(73, 182, 232, .13);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, .13);
+    --idle: #7c8aa3;
+
+    --selection: rgba(109, 162, 255, .32);
+    --overlay: rgba(4, 7, 11, .68);
+    --topbar-bg: rgba(11, 15, 22, .9);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .35);
+    --shadow: 0 12px 40px rgba(0, 0, 0, .45);
+    --shadow-drawer: -24px 0 60px rgba(0, 0, 0, .45);
+
+    /* 终端 ANSI 色板：与界面同色系，换主题时整块重设 */
+    --term-bg: #111722;
+    --term-fg: #e6ecf6;
+    --term-selection: rgba(109, 162, 255, .32);
+    --term-black: #74849b;
+    --term-red: #f0655d;
+    --term-green: #37c07a;
+    --term-yellow: #e0a33e;
+    --term-blue: #6da2ff;
+    --term-magenta: #a78bfa;
+    --term-cyan: #49b6e8;
+    --term-white: #e6ecf6;
+    --term-bright-black: #7e8ea6;
+    --term-bright-red: #ff8a84;
+    --term-bright-green: #5fd99a;
+    --term-bright-yellow: #f0bb66;
+    --term-bright-blue: #9cc0ff;
+    --term-bright-magenta: #c4b0fd;
+    --term-bright-cyan: #7fd0f4;
+    --term-bright-white: #ffffff;
+}
+
+/* ── 浅色 ─────────────────────────────────────────────── */
+html[data-theme="light"] {
+    color-scheme: light;
+
+    --bg-sunken: #e9edf4;
+    --bg: #f4f6fa;
+    --bg-raised: #ffffff;
+    --bg-hover: #eef2f8;
+    --veil-top: #fbfcfe;
+    --veil-bottom: #dfe6f0;
+
+    --line: #dde4ee;
+    --line-strong: #c3cddd;
+    --line-control: #74849b;
+    --line-faint: rgba(221, 228, 238, .9);
+    --scroll-thumb: #c2cddb;
+    --scroll-hover: #93a3b8;
+
+    --fg: #17202e;
+    --fg-2: #45536a;
+    --fg-3: #57667c;
+
+    --accent: #1d4ed8;
+    --accent-hover: #1e40af;
+    --accent-active: #1e3a8a;
+    --accent-soft: rgba(29, 78, 216, .09);
+    --accent-soft-strong: rgba(29, 78, 216, .16);
+    --accent-line: rgba(29, 78, 216, .35);
+    --accent-ring: rgba(29, 78, 216, .16);
+    --on-accent: #ffffff;
+    --on-bad: #ffffff;
+
+    --ok: #0f7038;
+    --ok-soft: rgba(15, 112, 56, .10);
+    --ok-ring: rgba(15, 112, 56, .16);
+    --warn: #8a5a00;
+    --warn-soft: rgba(138, 90, 0, .09);
+    --warn-row: rgba(138, 90, 0, .10);
+    --bad: #b91c1c;
+    --bad-hover: #991b1b;
+    --bad-soft: rgba(185, 28, 28, .08);
+    --bad-line: rgba(185, 28, 28, .35);
+    --bad-ring: rgba(185, 28, 28, .15);
+    --bad-row: rgba(185, 28, 28, .05);
+    --info: #0369a1;
+    --info-soft: rgba(3, 105, 161, .09);
+    --violet: #6d28d9;
+    --violet-soft: rgba(109, 40, 217, .09);
+    --idle: #55657c;
+
+    --selection: rgba(29, 78, 216, .16);
+    --overlay: rgba(15, 23, 42, .34);
+    --topbar-bg: rgba(244, 246, 250, .9);
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+    --shadow: 0 12px 40px rgba(15, 23, 42, .14);
+    --shadow-drawer: -24px 0 60px rgba(15, 23, 42, .16);
+
+    --term-bg: #ffffff;
+    --term-fg: #17202e;
+    --term-selection: rgba(29, 78, 216, .18);
+    --term-black: #24292f;
+    --term-red: #b91c1c;
+    --term-green: #0f7038;
+    --term-yellow: #8a5a00;
+    --term-blue: #1d4ed8;
+    --term-magenta: #6d28d9;
+    --term-cyan: #0369a1;
+    --term-white: #6b7280;
+    --term-bright-black: #57667c;
+    --term-bright-red: #dc2626;
+    --term-bright-green: #15803d;
+    --term-bright-yellow: #a16207;
+    --term-bright-blue: #2563eb;
+    --term-bright-magenta: #7c3aed;
+    --term-bright-cyan: #0e7490;
+    --term-bright-white: #0b1220;
 }
 
 *,
@@ -68,7 +210,6 @@
 
 html {
     font-size: 15px;
-    color-scheme: dark;
 }
 
 body {
@@ -76,7 +217,7 @@ body {
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font);
-    font-size: .9rem;
+    font-size: var(--text-base);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -107,19 +248,29 @@ code,
     font-variant-numeric: tabular-nums;
 }
 
+input,
+textarea {
+    caret-color: var(--accent);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+    accent-color: var(--accent);
+}
+
 :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
 
 ::selection {
-    background: rgba(76, 141, 255, .32);
+    background: var(--selection);
 }
 
 /* 滚动条：细、暗，hover 才显眼，避免抢视觉 */
 * {
     scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
+    scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -132,7 +283,7 @@ code,
 }
 
 ::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
+    background: var(--scroll-thumb);
     border: 2px solid transparent;
     border-radius: 6px;
     background-clip: content-box;

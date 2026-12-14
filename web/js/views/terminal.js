@@ -4,30 +4,36 @@
 import { $ } from '../ui/dom.js';
 import { API_BASE, api } from '../core/api.js';
 import { state } from '../core/state.js';
+import { subscribeTheme } from '../ui/theme.js';
 
-const THEME = {
-    background: '#111722',
-    foreground: '#e6ecf6',
-    cursor: '#4c8dff',
-    cursorAccent: '#111722',
-    selectionBackground: 'rgba(76,141,255,.32)',
-    black: '#172033',
-    red: '#f0655d',
-    green: '#37c07a',
-    yellow: '#e0a33e',
-    blue: '#4c8dff',
-    magenta: '#a78bfa',
-    cyan: '#49b6e8',
-    white: '#e6ecf6',
-    brightBlack: '#61708a',
-    brightRed: '#ff8a84',
-    brightGreen: '#5fd99a',
-    brightYellow: '#f0bb66',
-    brightBlue: '#7fadff',
-    brightMagenta: '#c4b0fd',
-    brightCyan: '#7fd0f4',
-    brightWhite: '#ffffff',
-};
+/// 终端色板从 CSS 变量算出来：主题切换时 CSS 与 canvas 才能同步换色。
+function terminalTheme() {
+    const styles = getComputedStyle(document.documentElement);
+    const read = (name) => styles.getPropertyValue(name).trim();
+    return {
+        background: read('--term-bg'),
+        foreground: read('--term-fg'),
+        cursor: read('--accent'),
+        cursorAccent: read('--term-bg'),
+        selectionBackground: read('--term-selection'),
+        black: read('--term-black'),
+        red: read('--term-red'),
+        green: read('--term-green'),
+        yellow: read('--term-yellow'),
+        blue: read('--term-blue'),
+        magenta: read('--term-magenta'),
+        cyan: read('--term-cyan'),
+        white: read('--term-white'),
+        brightBlack: read('--term-bright-black'),
+        brightRed: read('--term-bright-red'),
+        brightGreen: read('--term-bright-green'),
+        brightYellow: read('--term-bright-yellow'),
+        brightBlue: read('--term-bright-blue'),
+        brightMagenta: read('--term-bright-magenta'),
+        brightCyan: read('--term-bright-cyan'),
+        brightWhite: read('--term-bright-white'),
+    };
+}
 
 let info = null;
 let term = null;
@@ -43,6 +49,13 @@ export function initTerminal() {
         if (!info?.enabled) return;
         connect();
         term?.focus();
+    });
+
+    subscribeTheme(() => {
+        if (!term) return;
+        const theme = terminalTheme();
+        if (term.options) term.options.theme = theme;
+        else term.setOption?.('theme', theme);
     });
 
     window.addEventListener('resize', () => {
@@ -138,7 +151,7 @@ function ensureTerminal() {
         lineHeight: 1.2,
         cursorBlink: true,
         scrollback: 10000,
-        theme: THEME,
+        theme: terminalTheme(),
         allowProposedApi: true,
     });
     fit = new FitAddon.FitAddon();

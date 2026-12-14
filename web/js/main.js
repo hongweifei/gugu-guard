@@ -10,6 +10,7 @@ import {
 import { confirmAction, initConfirm } from './ui/dialog.js';
 import { isUnauthorized, reportError } from './ui/report.js';
 import { toast } from './ui/toast.js';
+import { initTheme } from './ui/theme.js';
 import { initSidebar, loadNodes, notifyNodeUnreachable, setActiveView } from './views/sidebar.js';
 import { VIEWS, viewAvailable } from './views/registry.js';
 import { focusSearch, initToolbar } from './views/toolbar.js';
@@ -35,6 +36,7 @@ import { initProcessForm, openProcessForm } from './forms/process.js';
 let view = 'processes';
 
 function boot() {
+    initTheme();
     initConfirm();
     initPrompt();
     initFsPicker();

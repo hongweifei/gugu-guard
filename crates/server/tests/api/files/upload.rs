@@ -299,3 +299,49 @@ async fn an_upload_exactly_at_the_limit_succeeds() {
     assert_eq!(resp.status(), StatusCode::OK, "{}", text_of(resp).await);
     assert_eq!(std::fs::read(&target).expect("落盘"), payload);
 }
+
+#[tokio::test]
+async fn an_over_limit_body_is_drained_before_the_413() {
+    let root = tempdir();
+    let target = root.path().join("drained.bin");
+    let payload = vec![9u8; 2 * 1024 * 1024];
+
+    let resp = app_with_limit(root.path(), true, 1024 * 1024)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/fs/upload?path={}", encode(&target)))
+                .header("content-length", payload.len().to_string())
+                .body(Body::from(payload))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let body = text_of(resp).await;
+    assert!(body.contains("上传超过上限 1 MiB"), "{body}");
+    assert!(!target.exists());
+    assert!(!has_leftovers(root.path()), "中转文件应被删掉");
+}
+
+#[tokio::test]
+async fn a_chunk_arriving_after_the_limit_is_rejected_without_writing() {
+    let root = tempdir();
+    let target = root.path().join("full.bin");
+    let app = app_with_limit(root.path(), true, 6);
+    let session = begin_session(&app, &target, 0).await;
+    let id = session["id"].as_str().expect("会话编号").to_string();
+
+    let (status, body) = put_chunk(app.clone(), &id, 0, &target, "abcdef").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = put_chunk(app.clone(), &id, 6, &target, "xyz").await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    assert!(body.contains("上传超过上限"), "{body}");
+
+    let resp = send_get(app, &format!("/api/v1/fs/upload/session/{id}")).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let view: serde_json::Value = serde_json::from_str(&text_of(resp).await).expect("会话 JSON");
+    assert_eq!(view["offset"], 6, "入口超限不该推进偏移");
+}

@@ -15,9 +15,10 @@ use gugu_core::error::GuguError;
 use tokio::io::AsyncWriteExt;
 
 use super::types::{BeginBody, ChunkQuery, ChunkResult, PathQuery, UploadSession};
+use super::upload::drain_body;
 use super::{failure, forward, success};
 use crate::state::AppState;
-use crate::uploads::SESSION_TTL;
+use crate::uploads::{DRAIN_LIMIT, SESSION_TTL};
 
 /// 创建会话：确认目标可写、父目录存在、同名文件的处理方式。
 pub(super) async fn begin_fs(
@@ -109,6 +110,7 @@ pub(super) async fn chunk_fs(
     let before = session.offset();
     let limit = state.uploads.limit();
     if limit > 0 && before >= limit {
+        drain_body(body, DRAIN_LIMIT).await;
         rollback(&session.temp, before).await;
         return failure(crate::uploads::over_limit(limit));
     }
@@ -132,6 +134,8 @@ pub(super) async fn chunk_fs(
     };
 
     let mut written: u64 = 0;
+    let mut discarding = false;
+    let mut discarded: u64 = 0;
     let mut stream = body.into_data_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = match chunk {
@@ -141,14 +145,26 @@ pub(super) async fn chunk_fs(
                 return failure(GuguError::InvalidPath(format!("读取分片内容失败: {error}")));
             }
         };
+        if discarding {
+            discarded = discarded.saturating_add(chunk.len() as u64);
+            if discarded > DRAIN_LIMIT {
+                break;
+            }
+            continue;
+        }
         if limit > 0
             && before
                 .saturating_add(written)
                 .saturating_add(chunk.len() as u64)
                 > limit
         {
-            rollback(&session.temp, before).await;
-            return failure(crate::uploads::over_limit(limit));
+            // 已超限：不再写盘，但把本次分片剩余数据有界读掉，浏览器才拿得到 413 响应。
+            discarding = true;
+            discarded = chunk.len() as u64;
+            if discarded > DRAIN_LIMIT {
+                break;
+            }
+            continue;
         }
         if session.size > 0 && before + written + chunk.len() as u64 > session.size {
             rollback(&session.temp, before).await;
@@ -162,6 +178,10 @@ pub(super) async fn chunk_fs(
             return failure(GuguError::Io(error));
         }
         written += chunk.len() as u64;
+    }
+    if discarding {
+        rollback(&session.temp, before).await;
+        return failure(crate::uploads::over_limit(limit));
     }
     if let Err(error) = file.flush().await {
         rollback(&session.temp, before).await;

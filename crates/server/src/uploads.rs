@@ -17,6 +17,13 @@ use gugu_core::fs::TEMP_PREFIX;
 /// 未完成会话的保留时长：超过这个时间没有任何分片进来就作废。
 pub const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// 返回 413 之前最多丢弃这么多在途请求体字节。
+///
+/// 超限响应要先把请求体读完：客户端还在发送时直接回响应并断连，浏览器会把在途请求体
+/// 判成连接重置，只能显示「传输中断」，拿不到 413 文案。超过这个上限就放弃读并直接返回，
+/// 避免被超大请求拖住。
+pub const DRAIN_LIMIT: u64 = 32 * 1024 * 1024;
+
 /// 新建会话的结果：编号与临时文件位置。
 pub struct Started {
     pub id: String,

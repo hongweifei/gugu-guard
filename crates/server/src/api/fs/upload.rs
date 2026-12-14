@@ -31,6 +31,7 @@ pub(super) async fn upload_fs(
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.trim().parse::<u64>().ok());
         if declared.is_some_and(|size| size > limit) {
+            drain_body(body, crate::uploads::DRAIN_LIMIT).await;
             return failure(crate::uploads::over_limit(limit));
         }
     }
@@ -63,6 +64,8 @@ pub(super) async fn upload_fs(
         Err(error) => return failure(GuguError::Io(error)),
     };
     let mut written: u64 = 0;
+    let mut discarding = false;
+    let mut discarded: u64 = 0;
     let mut stream = body.into_data_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = match chunk {
@@ -72,15 +75,31 @@ pub(super) async fn upload_fs(
                 return failure(GuguError::InvalidPath(format!("读取上传内容失败: {error}")));
             }
         };
+        if discarding {
+            discarded = discarded.saturating_add(chunk.len() as u64);
+            if discarded > crate::uploads::DRAIN_LIMIT {
+                break;
+            }
+            continue;
+        }
         if limit > 0 && written.saturating_add(chunk.len() as u64) > limit {
-            abandon(&temp).await;
-            return failure(crate::uploads::over_limit(limit));
+            // 已超限：不再写盘，但把在途请求体有界读掉，浏览器才拿得到 413 响应。
+            discarding = true;
+            discarded = chunk.len() as u64;
+            if discarded > crate::uploads::DRAIN_LIMIT {
+                break;
+            }
+            continue;
         }
         if let Err(error) = file.write_all(&chunk).await {
             abandon(&temp).await;
             return failure(GuguError::Io(error));
         }
         written += chunk.len() as u64;
+    }
+    if discarding {
+        abandon(&temp).await;
+        return failure(crate::uploads::over_limit(limit));
     }
     if let Err(error) = file.flush().await {
         abandon(&temp).await;
@@ -106,6 +125,21 @@ pub(super) async fn upload_fs(
 
 async fn abandon(temp: &Path) {
     let _ = tokio::fs::remove_file(temp).await;
+}
+
+/// 把在途请求体有界读掉再返回 413：读完（或超过 `cap`）就停，错误直接放弃。
+pub(super) async fn drain_body(body: Body, cap: u64) {
+    let mut stream = body.into_data_stream();
+    let mut drained: u64 = 0;
+    while let Some(chunk) = stream.next().await {
+        let Ok(chunk) = chunk else {
+            return;
+        };
+        drained = drained.saturating_add(chunk.len() as u64);
+        if drained > cap {
+            return;
+        }
+    }
 }
 
 fn temp_name() -> PathBuf {

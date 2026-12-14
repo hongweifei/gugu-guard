@@ -22,9 +22,6 @@ const EXIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// 服务管理器把状态切换为 STOPPED 的等待上限。
 const SERVICE_STOP_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Linux 上 systemd 单元名；与 `install` 生成的单元同名。
-const SYSTEMD_UNIT_FALLBACK: &str = "guguguard";
-
 /// 启动形态：重启之后由谁把进程拉起来。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {
@@ -70,7 +67,8 @@ fn systemd_unit() -> String {
 
 #[cfg(not(unix))]
 fn systemd_unit() -> String {
-    SYSTEMD_UNIT_FALLBACK.to_string()
+    // 非 Unix 平台不会由 systemd 托管；检测到 INVOCATION_ID 时仍沿用同一单元名，便于日志与测试。
+    "guguguard".to_string()
 }
 
 /// 拉起继任进程；返回它的进程号。

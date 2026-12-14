@@ -447,6 +447,15 @@
     font-family: var(--mono);
 }
 
+/* 对象名可能很长：单元格里的块级容器才能稳定省略，而不是把整张表撑宽。 */
+.at-target-text {
+    display: block;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .at-client,
 .at-actor {
     color: var(--fg-2);

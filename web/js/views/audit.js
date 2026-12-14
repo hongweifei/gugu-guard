@@ -89,7 +89,7 @@ function rowHtml(entry) {
     return `<tr class="${ok ? '' : 'fail'}">
         <td class="at-time">${esc(fmtDateTime(entry.at))}</td>
         <td class="at-action"><span class="at-action-label">${esc(entry.label)}</span><code>${esc(entry.action)}</code></td>
-        <td class="at-target">${entry.target ? esc(entry.target) : '—'}</td>
+        <td class="at-target"><span class="at-target-text">${entry.target ? esc(entry.target) : '—'}</span></td>
         <td>${result}</td>
         <td class="at-client">${esc(entry.client || '—')}</td>
         <td class="at-actor">${esc(auditActor(entry))}</td>

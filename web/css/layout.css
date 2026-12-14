@@ -571,7 +571,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--bg-raised);
-    overflow: hidden;
+    overflow: auto;
 }
 
 .table-wrap-plain {

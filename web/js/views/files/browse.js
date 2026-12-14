@@ -224,7 +224,7 @@ export function clearPreview() {
     editor.hidden = true;
     editor.value = '';
     $('files-hint').hidden = false;
-    $('files-hint').textContent = '选择左侧文件查看内容';
+    $('files-hint').textContent = '选择一个文件查看内容';
 }
 
 function updateSaveState() {

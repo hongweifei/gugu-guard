@@ -87,7 +87,7 @@ pub(super) fn create(instance: &Instance, dir: &Path, keep: usize) -> crate::Res
     }
 
     let file = describe(instance, &target)?;
-    let pruned = prune(dir, &instance.name, keep).unwrap_or_default();
+    let pruned = prune(dir, instance, keep).unwrap_or_default();
     Ok(BackupOutcome {
         file,
         pruned,
@@ -161,17 +161,19 @@ pub(super) fn remove(instance: &Instance, dir: &Path, name: &str) -> crate::Resu
 }
 
 /// 按保留份数删掉最旧的备份，返回被删的文件名。
-fn prune(dir: &Path, instance: &str, keep: usize) -> crate::Result<Vec<String>> {
+///
+/// 只删真正属于该实例的文件：实例名可以带 `-`，`web` 不能把 `web-2` 的备份删掉。
+fn prune(dir: &Path, instance: &Instance, keep: usize) -> crate::Result<Vec<String>> {
     let keep = keep.max(1);
     let mut names = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(names);
     };
     for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if entry.path().is_file() && name.starts_with(&format!("{instance}-")) {
-            names.push(name);
+        if !entry.path().is_file() || !belongs_to(instance, &entry.path()) {
+            continue;
         }
+        names.push(entry.file_name().to_string_lossy().to_string());
     }
     // 文件名里的时间戳是定长且字典序等于时间序，倒序即从新到旧。
     names.sort();
@@ -225,13 +227,31 @@ fn describe(instance: &Instance, path: &Path) -> crate::Result<BackupFile> {
     })
 }
 
-/// 只接受本实例的备份文件名：前缀与扩展名都对得上，且不带路径分隔符。
+/// 只接受本实例的备份文件名：`<实例名>-<YYYYMMDD>-<HHMMSS>[-序号].<扩展名>`。
+///
+/// 时间戳必须完整匹配。实例名本身可以含 `-`，只比前缀会让 `web` 认领 `web-2` 的备份。
 fn belongs_to(instance: &Instance, path: &Path) -> bool {
     let Some(name) = path.file_name().map(|name| name.to_string_lossy()) else {
         return false;
     };
-    name.starts_with(&format!("{}-", instance.name))
-        && name.ends_with(&format!(".{}", extension(instance.engine)))
+    let suffix = format!(".{}", extension(instance.engine));
+    let Some(rest) = name
+        .strip_prefix(&format!("{}-", instance.name))
+        .and_then(|rest| rest.strip_suffix(&suffix))
+    else {
+        return false;
+    };
+    let mut parts = rest.split('-');
+    let (Some(date), Some(time)) = (parts.next(), parts.next()) else {
+        return false;
+    };
+    let digits = |value: &str, len: usize| {
+        value.len() == len && value.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    if !digits(date, 8) || !digits(time, 6) {
+        return false;
+    }
+    parts.all(|extra| !extra.is_empty() && extra.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// 把请求里的文件名解析成备份目录里的路径。
@@ -360,7 +380,7 @@ fn dump_sqlite(instance: &Instance, target: &Path) -> crate::Result<()> {
     let database =
         super::sqlite::database_path(instance).map_err(crate::error::GuguError::DbFailed)?;
     // VACUUM INTO 生成一致快照，且不会像直接复制那样漏掉 WAL 里的改动。
-    let statement = format!("VACUUM INTO '{}';", forward(target));
+    let statement = sqlite_vacuum_statement(target);
     run_tool(instance, "sqlite3", &[forward(&database), statement])?;
     if !target.is_file() {
         return Err(crate::GuguError::DbFailed(format!(
@@ -371,13 +391,40 @@ fn dump_sqlite(instance: &Instance, target: &Path) -> crate::Result<()> {
     Ok(())
 }
 
+/// `VACUUM INTO` 的语句：路径写进 SQL 字符串，单引号要按 SQL 规则双写。
+fn sqlite_vacuum_statement(target: &Path) -> String {
+    let path = forward(target).replace('\'', "''");
+    format!("VACUUM INTO '{path}';")
+}
+
+/// 只读文件头 16 字节判断是不是 SQLite 3 库；恢复几个 GB 的备份不该整份读进内存。
+fn is_sqlite_database(path: &Path) -> crate::Result<bool> {
+    use std::io::Read;
+
+    let mut header = [0u8; 16];
+    let mut file = std::fs::File::open(path).map_err(|error| {
+        crate::GuguError::DbFailed(format!("读不了 {}: {error}", path.display()))
+    })?;
+    let mut read = 0;
+    while read < header.len() {
+        match file.read(&mut header[read..]) {
+            Ok(0) => break,
+            Ok(count) => read += count,
+            Err(error) => {
+                return Err(crate::GuguError::DbFailed(format!(
+                    "读不了 {}: {error}",
+                    path.display()
+                )))
+            }
+        }
+    }
+    Ok(read == header.len() && &header == b"SQLite format 3\0")
+}
+
 fn load_sqlite(instance: &Instance, source: &Path) -> crate::Result<String> {
     let database =
         super::sqlite::database_path(instance).map_err(crate::error::GuguError::DbFailed)?;
-    let header = std::fs::read(source).map_err(|error| {
-        crate::GuguError::DbFailed(format!("读不了 {}: {error}", source.display()))
-    })?;
-    if header.len() < 16 || &header[0..16] != b"SQLite format 3\0" {
+    if !is_sqlite_database(source)? {
         return Err(crate::GuguError::DbFailed(format!(
             "{} 不是 SQLite 3 数据库",
             source.display()
@@ -524,9 +571,54 @@ mod tests {
             std::fs::write(dir.path().join(format!("app-{moment}.db")), "x").expect("写备份");
         }
         std::fs::write(dir.path().join("other-20260104-000000.db"), "x").expect("写别的实例");
-        let removed = prune(dir.path(), "app", 2).expect("裁剪");
+        let item = Instance {
+            name: "app".to_string(),
+            ..instance(Engine::Sqlite, Some("/tmp/app.db"))
+        };
+        let removed = prune(dir.path(), &item, 2).expect("裁剪");
         assert_eq!(removed, vec!["app-20260101-000000.db".to_string()]);
         assert!(dir.path().join("other-20260104-000000.db").is_file());
+    }
+
+    #[test]
+    fn vacuum_statement_escapes_quotes() {
+        assert_eq!(
+            sqlite_vacuum_statement(Path::new("/tmp/a'b.db")),
+            "VACUUM INTO '/tmp/a''b.db';"
+        );
+    }
+
+    #[test]
+    fn sqlite_header_is_read_without_loading_the_whole_file() {
+        let dir = crate::tests::support::tempdir();
+        let good = dir.path().join("good.db");
+        std::fs::write(&good, b"SQLite format 3\0rest").expect("写库头");
+        assert!(is_sqlite_database(&good).expect("读头"));
+        let bad = dir.path().join("bad.db");
+        std::fs::write(&bad, b"not a database").expect("写文件");
+        assert!(!is_sqlite_database(&bad).expect("读头"));
+    }
+
+    /// 实例名可以带 `-`：`web` 的裁剪不能删掉 `web-2` 的备份。
+    #[test]
+    fn prune_does_not_claim_a_similarly_named_instance() {
+        let dir = crate::tests::support::tempdir();
+        let web = Instance {
+            name: "web".to_string(),
+            ..instance(Engine::Mysql, Some("app"))
+        };
+        let other = dir.path().join("web-2-20260101-000000.sql");
+        std::fs::write(&other, "other").expect("写别的实例备份");
+        assert!(
+            !belongs_to(&web, &other),
+            "时间戳前多出的 `2-` 说明不是本实例"
+        );
+
+        std::fs::write(dir.path().join("web-20260101-000000.sql"), "old").expect("写旧备份");
+        std::fs::write(dir.path().join("web-20260102-000000.sql"), "new").expect("写新备份");
+        let removed = prune(dir.path(), &web, 1).expect("裁剪");
+        assert_eq!(removed, vec!["web-20260101-000000.sql".to_string()]);
+        assert!(other.is_file(), "另一个实例的备份必须保留");
     }
 
     #[test]

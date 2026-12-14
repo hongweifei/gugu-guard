@@ -926,10 +926,17 @@ fn guess_engine(binary: Option<&Path>, config: Option<&Path>) -> Option<Engine> 
 
 /// 读文件开头一段：上限之外只标记截断，不把整份配置读进内存。
 fn read_head(path: &Path, limit: u64) -> crate::Result<(String, bool, u64)> {
-    let mut file = std::fs::File::open(path)?;
+    let mut file = std::fs::File::open(path).map_err(|error| {
+        crate::GuguError::DbFailed(format!("读不了配置 {}: {error}", path.display()))
+    })?;
     let bytes = file.metadata().map(|meta| meta.len()).unwrap_or(0);
     let mut buffer = Vec::new();
-    file.by_ref().take(limit).read_to_end(&mut buffer)?;
+    file.by_ref()
+        .take(limit)
+        .read_to_end(&mut buffer)
+        .map_err(|error| {
+            crate::GuguError::DbFailed(format!("读取配置 {} 失败: {error}", path.display()))
+        })?;
     let truncated = bytes > limit;
     Ok((
         String::from_utf8_lossy(&buffer).to_string(),

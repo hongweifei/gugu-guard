@@ -136,7 +136,9 @@ impl WebStack {
         let original = std::fs::read(&target)?;
         let backup = reserve_backup(&target)?;
         std::fs::copy(&target, &backup)?;
-        std::fs::write(&target, content)?;
+        // 配置通常属于 www-data / nginx 等账户：必须保留属主与权限位，
+        // 否则服务在下次重载时可能无权读取。
+        write_target(&target, content)?;
 
         match self.check(instance) {
             Ok(report) if report.ok => {
@@ -356,8 +358,13 @@ fn reserve_backup(target: &Path) -> crate::Result<PathBuf> {
     )))
 }
 
+/// 原子替换且保留属主与权限位；Web 服务器的配置常属于独立运行账户。
+fn write_target(target: &Path, content: &str) -> crate::Result<()> {
+    crate::atomic::replace_preserving(target, content.as_bytes()).map_err(GuguError::Io)
+}
+
 fn rollback(target: &Path, original: &[u8], backup: &Path) -> bool {
-    let restored = std::fs::write(target, original).is_ok();
+    let restored = crate::atomic::replace_preserving(target, original).is_ok();
     if restored {
         let _ = std::fs::remove_file(backup);
     }
@@ -474,6 +481,28 @@ mod tests {
         assert!(matches!(error, GuguError::WebReadOnly), "{error}");
         let error = stack.reload("main").expect_err("只读应被拒");
         assert!(matches!(error, GuguError::WebReadOnly), "{error}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 配置属于 www-data 之类的账户时，写入后不能换主或放宽权限。
+    #[cfg(unix)]
+    #[test]
+    fn writing_keeps_the_config_files_owner_and_mode() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let dir = temp("mode");
+        let target = dir.join("nginx.conf");
+        std::fs::write(&target, "old").expect("写配置");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640))
+            .expect("设置权限");
+        let before = std::fs::metadata(&target).expect("元信息");
+
+        write_target(&target, "new").expect("写入");
+        assert_eq!(std::fs::read_to_string(&target).expect("读回"), "new");
+        let after = std::fs::metadata(&target).expect("元信息");
+        assert_eq!(after.mode() & 0o777, 0o640, "权限位必须保留");
+        assert_eq!(after.uid(), before.uid(), "属主必须保留");
+        assert_eq!(after.gid(), before.gid(), "属组必须保留");
         std::fs::remove_dir_all(&dir).ok();
     }
 

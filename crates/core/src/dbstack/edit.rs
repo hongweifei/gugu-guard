@@ -73,7 +73,8 @@ impl DbStack {
         let original = std::fs::read(&target)?;
         let backup = reserve_backup(&target)?;
         std::fs::copy(&target, &backup)?;
-        std::fs::write(&target, content)?;
+        // 配置属于数据库运行账户时，换主会让服务拒绝启动；保留属主与权限位。
+        crate::atomic::replace_preserving(&target, content.as_bytes())?;
 
         // 落盘内容与提交内容必须一致：磁盘满、编码与编辑器差异都可能在读回时暴露。
         let written = std::fs::read(&target);
@@ -134,7 +135,7 @@ fn reserve_backup(target: &Path) -> crate::Result<PathBuf> {
 
 /// 回滚：原件写回目标文件，同时删掉这次留下的备份。
 fn rollback(target: &Path, original: &[u8], backup: &Path) -> bool {
-    let restored = std::fs::write(target, original).is_ok();
+    let restored = crate::atomic::replace_preserving(target, original).is_ok();
     if restored {
         let _ = std::fs::remove_file(backup);
     }
@@ -268,6 +269,30 @@ mod tests {
         assert!(Path::new(&saved.backup).is_file(), "留底文件应存在");
         let kept = std::fs::read_to_string(&saved.backup).expect("读留底");
         assert_eq!(kept, "port 6379\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 数据库配置常属于 postgres / mysql 账户；写入后不能换主或放宽权限。
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_the_config_files_owner_and_mode() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let dir = temp("mode");
+        let target = dir.join("redis.conf");
+        std::fs::write(&target, "port 6379\n").expect("写配置");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640))
+            .expect("设置权限");
+        let before = std::fs::metadata(&target).expect("元信息");
+
+        let stack = stack(&dir, "redis.conf", true);
+        stack
+            .save_config("main", None, "port 6380\n")
+            .expect("应写入成功");
+        let after = std::fs::metadata(&target).expect("元信息");
+        assert_eq!(after.mode() & 0o777, 0o640, "权限位必须保留");
+        assert_eq!(after.uid(), before.uid(), "属主必须保留");
+        assert_eq!(after.gid(), before.gid(), "属组必须保留");
         std::fs::remove_dir_all(&dir).ok();
     }
 

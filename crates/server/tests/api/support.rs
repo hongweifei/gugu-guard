@@ -74,10 +74,22 @@ pub(crate) fn build_router_with_fs(
     fs_roots: Vec<std::path::PathBuf>,
     fs_write: bool,
 ) -> axum::Router {
+    build_router_with_fs_and_limit(shared, api_key, shutdown_tx, fs_roots, fs_write, 0)
+}
+
+pub(crate) fn build_router_with_fs_and_limit(
+    shared: SharedManager,
+    api_key: Option<String>,
+    shutdown_tx: Option<tokio::sync::mpsc::Sender<()>>,
+    fs_roots: Vec<std::path::PathBuf>,
+    fs_write: bool,
+    limit_bytes: u64,
+) -> axum::Router {
     let state = AppState::new(shared)
         .with_api_key(api_key)
         .with_shutdown(shutdown_tx)
-        .with_fs(fs_roots, fs_write);
+        .with_fs(fs_roots, fs_write)
+        .with_upload_limit(limit_bytes);
     let cors_layer = tower_http::cors::CorsLayer::permissive();
 
     let protected = gugu_server::api::routes()

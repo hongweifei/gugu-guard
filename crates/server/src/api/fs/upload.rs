@@ -18,10 +18,21 @@ use crate::state::AppState;
 pub(super) async fn upload_fs(
     State(state): State<AppState>,
     Query(query): Query<UploadQuery>,
+    headers: axum::http::HeaderMap,
     body: Body,
 ) -> Response {
     if let Err(error) = state.fs.ensure_writable() {
         return failure(error);
+    }
+    let limit = state.uploads.limit();
+    if limit > 0 {
+        let declared = headers
+            .get(axum::http::header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        if declared.is_some_and(|size| size > limit) {
+            return failure(crate::uploads::over_limit(limit));
+        }
     }
     let target = match state.fs.resolve_new(&query.path) {
         Ok(target) => target,
@@ -61,6 +72,10 @@ pub(super) async fn upload_fs(
                 return failure(GuguError::InvalidPath(format!("读取上传内容失败: {error}")));
             }
         };
+        if limit > 0 && written.saturating_add(chunk.len() as u64) > limit {
+            abandon(&temp).await;
+            return failure(crate::uploads::over_limit(limit));
+        }
         if let Err(error) = file.write_all(&chunk).await {
             abandon(&temp).await;
             return failure(GuguError::Io(error));

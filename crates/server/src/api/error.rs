@@ -39,8 +39,8 @@ fn status_of(error: &GuguError) -> StatusCode {
     use GuguError::{
         AlreadyRunning, BadRequest, ConfigError, ConfigInvalid, ConfigReadOnly, CyclicDependency,
         DbFailed, DbPathDenied, DbReadOnly, DbUnavailable, Internal, InvalidPath, Io, NotFound,
-        NotRunning, PathDenied, PathRefused, ProcessNotFound, ReadOnly, StartFailed, Unauthorized,
-        WebFailed, WebPathDenied, WebReadOnly,
+        NotRunning, PathDenied, PathRefused, ProcessNotFound, ReadOnly, StartFailed, TooLarge,
+        Unauthorized, WebFailed, WebPathDenied, WebReadOnly,
     };
 
     match error {
@@ -50,6 +50,8 @@ fn status_of(error: &GuguError) -> StatusCode {
         Unauthorized => StatusCode::UNAUTHORIZED,
         ReadOnly | ConfigReadOnly(_) | PathDenied(_) | PathRefused(_) | WebReadOnly
         | WebPathDenied(_) | DbReadOnly | DbPathDenied(_) => StatusCode::FORBIDDEN,
+        // 请求体总量超过配置的上传上限：拒绝这次上传，临时文件由 handler 清理。
+        TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
         ConfigInvalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
         Internal(_) | Io(_) | WebFailed(_) | DbFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
         // 本机缺客户端或凭据：这台机器暂时提供不了这项能力，补齐环境即可恢复。
@@ -126,6 +128,10 @@ mod tests {
             (
                 GuguError::WebFailed("nginx -t 失败".into()),
                 StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                GuguError::TooLarge("上传超过上限 1 MiB".into()),
+                StatusCode::PAYLOAD_TOO_LARGE,
             ),
             (GuguError::DbReadOnly, StatusCode::FORBIDDEN),
             (

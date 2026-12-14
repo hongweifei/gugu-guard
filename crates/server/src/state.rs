@@ -179,6 +179,13 @@ impl AppState {
         self
     }
 
+    /// 注入单次上传的累计总量上限，单位字节；0 表示不限制。
+    #[must_use]
+    pub fn with_upload_limit(mut self, bytes: u64) -> Self {
+        self.uploads = Arc::new(Uploads::new(bytes));
+        self
+    }
+
     /// 注入守护进程停止信号的发送端。
     #[must_use]
     pub fn with_shutdown(mut self, shutdown_tx: Option<mpsc::Sender<()>>) -> Self {

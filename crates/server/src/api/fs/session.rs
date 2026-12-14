@@ -37,6 +37,10 @@ pub(super) async fn begin_fs(
         Ok(target) => target,
         Err(error) => return failure(error),
     };
+    let limit = state.uploads.limit();
+    if limit > 0 && body.size > 0 && body.size > limit {
+        return failure(crate::uploads::over_limit(limit));
+    }
     if target.is_dir() {
         return failure(GuguError::InvalidPath(format!(
             "目标是目录: {}",
@@ -103,6 +107,11 @@ pub(super) async fn chunk_fs(
     };
     let _guard = session.write.lock().await;
     let before = session.offset();
+    let limit = state.uploads.limit();
+    if limit > 0 && before >= limit {
+        rollback(&session.temp, before).await;
+        return failure(crate::uploads::over_limit(limit));
+    }
     if query.offset != before {
         return failure(GuguError::InvalidPath(format!(
             "分片偏移不匹配：服务端已有 {before} 字节，本次从 {} 开始",
@@ -132,6 +141,15 @@ pub(super) async fn chunk_fs(
                 return failure(GuguError::InvalidPath(format!("读取分片内容失败: {error}")));
             }
         };
+        if limit > 0
+            && before
+                .saturating_add(written)
+                .saturating_add(chunk.len() as u64)
+                > limit
+        {
+            rollback(&session.temp, before).await;
+            return failure(crate::uploads::over_limit(limit));
+        }
         if session.size > 0 && before + written + chunk.len() as u64 > session.size {
             rollback(&session.temp, before).await;
             return failure(GuguError::InvalidPath(format!(
@@ -169,6 +187,10 @@ pub(super) async fn finish_fs(
     };
     let _guard = session.write.lock().await;
     let offset = session.offset();
+    let limit = state.uploads.limit();
+    if limit > 0 && offset > limit {
+        return failure(crate::uploads::over_limit(limit));
+    }
     if session.size > 0 && offset != session.size {
         return failure(GuguError::InvalidPath(format!(
             "还没传完：已收到 {offset} / {} 字节",

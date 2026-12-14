@@ -35,6 +35,10 @@ port = 9090
 # 监听非回环地址时必须同时配置 daemon.api_key，否则守护进程拒绝启动。
 # terminal = false
 
+# 单次上传（含分片续传）的总量上限，单位 MiB。
+# 留空默认 1024；0 表示不限制。超出返回 413 并删除中转文件；修改后需重启守护进程生效。
+# max_upload_mb = 1024
+
 # ACP agent 会话 (可选)：把实现了 Agent Client Protocol 的外部程序
 # (Claude Code / Gemini CLI / Codex 的 ACP 适配器) 作为子进程拉起，
 # 由本程序替它读写文件、执行命令并做权限裁决。模型与提示词在外部程序里。

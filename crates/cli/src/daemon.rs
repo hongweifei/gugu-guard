@@ -535,6 +535,7 @@ pub async fn run_core(
         .with_audit_dir(Some(log_base.clone()))
         .with_terminal(config.daemon.web.terminal, Some(config_dir))
         .with_fs(fs_roots, config.daemon.web.fs_write)
+        .with_upload_limit(config.daemon.web.max_upload_bytes())
         .with_webstack(&webstack)
         .with_certs(certs, cert_state_dir)
         .with_dbstack(&dbstack)

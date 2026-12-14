@@ -28,6 +28,8 @@ pub struct Started {
 pub struct Uploads {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     counter: AtomicU64,
+    /// 单次上传（含分片续传）的累计总量上限，单位字节；0 表示不限制。
+    limit: u64,
 }
 
 /// 一个未完成的上传。
@@ -77,6 +79,21 @@ impl Session {
 }
 
 impl Uploads {
+    /// 带上限构建会话表；0 表示不限制。
+    #[must_use]
+    pub fn new(limit: u64) -> Self {
+        Self {
+            limit,
+            ..Self::default()
+        }
+    }
+
+    /// 当前生效的上传上限；0 表示不限制。
+    #[must_use]
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+
     /// 登记一个新会话，临时文件落在目标同目录，改名就位时不跨盘。
     pub fn begin(&self, path: PathBuf, size: u64, overwrite: bool) -> Started {
         let id = self.new_id();
@@ -152,9 +169,31 @@ impl Uploads {
     }
 }
 
+/// 超限错误：文案带上限的 MiB 数与配置键名。
+#[must_use]
+pub fn over_limit(limit: u64) -> gugu_core::error::GuguError {
+    gugu_core::error::GuguError::TooLarge(format!(
+        "上传超过上限 {} MiB（daemon.web.max_upload_mb；0 表示不限制）",
+        limit / 1024 / 1024
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limit_is_read_from_new_and_default() {
+        assert_eq!(Uploads::new(1234).limit(), 1234);
+        assert_eq!(Uploads::default().limit(), 0, "缺省不限制");
+    }
+
+    #[test]
+    fn over_limit_names_the_limit_in_mib() {
+        let message = over_limit(3 * 1024 * 1024).to_string();
+        assert!(message.contains("3 MiB"), "{message}");
+        assert!(message.contains("max_upload_mb"), "{message}");
+    }
 
     fn sessions() -> Uploads {
         Uploads::default()

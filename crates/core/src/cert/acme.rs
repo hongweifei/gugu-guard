@@ -121,13 +121,20 @@ async fn account(
     state_dir: &Path,
 ) -> Result<Account, String> {
     let path = state_dir.join(ACCOUNT_FILE);
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        let credentials: AccountCredentials = serde_json::from_str(&text)
-            .map_err(|error| format!("账户凭据 {} 无法解析：{error}", path.display()))?;
-        return builder
-            .from_credentials(credentials)
-            .await
-            .map_err(|error| format!("恢复 ACME 账户失败：{error}"));
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            let credentials: AccountCredentials = serde_json::from_str(&text)
+                .map_err(|error| format!("账户凭据 {} 无法解析：{error}", path.display()))?;
+            return builder
+                .from_credentials(credentials)
+                .await
+                .map_err(|error| format!("恢复 ACME 账户失败：{error}"));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            // 读不到凭据不等于没有账户：接着注册会覆盖掉一份可能仍可用的凭据。
+            return Err(format!("读取账户凭据 {} 失败：{error}", path.display()));
+        }
     }
 
     let contacts: Vec<&str> = settings.contact.iter().map(String::as_str).collect();
@@ -161,10 +168,20 @@ struct ChallengeFiles {
 
 impl ChallengeFiles {
     fn write(&mut self, webroot: &Path, challenge: &ChallengeHandle<'_>) -> Result<(), String> {
+        let token = challenge.token.to_string();
+        // 文件名直接来自 ACME 服务端；只接受 base64url 字符，拒绝路径分隔符与 . ..
+        if token.is_empty()
+            || token.len() > 128
+            || !token
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(format!("ACME 返回的挑战 token 不合法：{token:?}"));
+        }
         let directory = webroot.join(".well-known").join("acme-challenge");
         std::fs::create_dir_all(&directory)
             .map_err(|error| format!("创建挑战目录 {} 失败：{error}", directory.display()))?;
-        let path = directory.join(&challenge.token);
+        let path = directory.join(&token);
         std::fs::write(&path, challenge.key_authorization().as_str())
             .map_err(|error| format!("写入挑战文件 {} 失败：{error}", path.display()))?;
         self.written.push(path);
@@ -172,15 +189,27 @@ impl ChallengeFiles {
     }
 
     /// 删除写过的文件；删不掉的留成告警，不让签发结果作废。
-    fn cleanup(self) -> Vec<String> {
-        let mut leftovers = Vec::new();
-        for path in self.written {
-            if let Err(error) = std::fs::remove_file(&path) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    leftovers.push(format!("{}：{error}", path.display()));
-                }
+    fn cleanup(mut self) -> Vec<String> {
+        let written = std::mem::take(&mut self.written);
+        remove_challenges(written)
+    }
+}
+
+impl Drop for ChallengeFiles {
+    fn drop(&mut self) {
+        // 签发中途任一 `?` 提前返回时也把挑战文件收掉，不在 webroot 里留垃圾。
+        remove_challenges(std::mem::take(&mut self.written));
+    }
+}
+
+fn remove_challenges(paths: Vec<PathBuf>) -> Vec<String> {
+    let mut leftovers = Vec::new();
+    for path in paths {
+        if let Err(error) = std::fs::remove_file(&path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                leftovers.push(format!("{}：{error}", path.display()));
             }
         }
-        leftovers
     }
+    leftovers
 }

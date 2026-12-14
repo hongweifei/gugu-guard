@@ -425,6 +425,35 @@ fn 签发结果落盘时保留上一份备份() {
     );
 }
 
+/// 私钥已换成新内容、证书写入失败时，必须恢复旧私钥，不能留下不匹配的一对。
+#[test]
+fn 证书写入失败时恢复旧私钥() {
+    let dir = support::tempdir();
+    write(dir.path(), "site.key", "old-key");
+    // 证书路径被目录占住，替换必然失败。
+    std::fs::create_dir_all(dir.path().join("site.crt")).expect("建目录");
+    let order = AcmeOrder {
+        name: "site".to_string(),
+        domains: vec!["site.test".to_string()],
+        cert: dir.path().join("site.crt"),
+        key: dir.path().join("site.key"),
+        webroot: None,
+    };
+    let issued = Issued {
+        cert_pem: "new-cert".to_string(),
+        key_pem: "new-key".to_string(),
+        leftovers: Vec::new(),
+    };
+
+    let error = store(&order, &issued).expect_err("证书写入应失败");
+    assert!(error.contains("已恢复原私钥"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(&order.key).expect("读回私钥"),
+        "old-key",
+        "失败后私钥必须回到旧内容"
+    );
+}
+
 #[test]
 fn 配置段拒绝带通配符的域名() {
     let dir = support::tempdir();

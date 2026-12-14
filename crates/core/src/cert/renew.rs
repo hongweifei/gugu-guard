@@ -158,10 +158,35 @@ async fn renew_one(
 }
 
 /// 把签发结果写到订单指定的路径：先备份旧文件，再原子替换。
+///
+/// 两张文件不能作为一个事务原子替换；因此私钥先落盘，证书失败时把私钥恢复成
+/// 旧内容（首次签发则删掉新私钥），避免留下「新私钥 + 旧证书」这种无法握手的组合。
 pub fn store(order: &AcmeOrder, issued: &Issued) -> Result<(), String> {
-    replace(&order.key, issued.key_pem.as_bytes(), true)?;
-    replace(&order.cert, issued.cert_pem.as_bytes(), false)?;
+    let key_existed = order.key.exists();
+    replace(&order.key, issued.key_pem.as_bytes(), true)
+        .map_err(|error| format!("写入私钥失败：{error}"))?;
+    if let Err(error) = replace(&order.cert, issued.cert_pem.as_bytes(), false) {
+        let restored = if key_existed {
+            restore_from_backup(&order.key)
+        } else {
+            std::fs::remove_file(&order.key).is_ok()
+        };
+        return Err(if restored {
+            format!("写入证书失败：{error}；已恢复原私钥")
+        } else {
+            format!("写入证书失败：{error}；私钥与证书可能不匹配，请手工核对")
+        });
+    }
     Ok(())
+}
+
+/// 用 `replace` 留下的 `.gugu-bak` 恢复文件内容与权限。
+fn restore_from_backup(path: &Path) -> bool {
+    let backup = sibling(path, "gugu-bak");
+    let Ok(original) = std::fs::read(&backup) else {
+        return false;
+    };
+    crate::atomic::replace_preserving(path, &original).is_ok()
 }
 
 fn replace(path: &Path, content: &[u8], private: bool) -> Result<(), String> {

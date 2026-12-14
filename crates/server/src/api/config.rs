@@ -140,7 +140,8 @@ pub(super) async fn save(State(state): State<AppState>, Json(body): Json<SaveCon
     };
     config.daemon = body.daemon;
     config.nodes = body.nodes;
-    let problems = config.problems();
+    // 未知键只是告警（启动也照常运行），不能把设置页永久锁死：它不在这里拦。
+    let problems = config.blocking_problems();
     if !problems.is_empty() {
         return invalid(problems);
     }
@@ -158,14 +159,18 @@ pub(super) async fn save_raw(State(state): State<AppState>, Json(body): Json<Sav
     let Some(path) = state.config_path.clone() else {
         return unavailable();
     };
+    // 先解析并校验，确认能启动之后才动磁盘。反过来的话，被拒的配置已经覆盖了
+    // 原文件，而守护进程仍按旧配置运行——重启时才暴露问题。
+    let parsed = match AppConfig::parse(&body.raw) {
+        Ok(config) => config,
+        Err(error) => return reject(error),
+    };
+    let problems = parsed.blocking_problems();
+    if !problems.is_empty() {
+        return invalid(problems);
+    }
     match AppConfig::write_raw(&path, &body.raw) {
-        Ok(config) => {
-            let problems = config.problems();
-            if !problems.is_empty() {
-                return invalid(problems);
-            }
-            apply(&state, &path).await
-        }
+        Ok(_) => apply(&state, &path).await,
         Err(error) => reject(error),
     }
 }

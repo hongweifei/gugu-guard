@@ -101,6 +101,33 @@ async fn restart_refuses_a_config_it_cannot_parse() {
 }
 
 #[tokio::test]
+async fn restart_refuses_a_config_that_cannot_start() {
+    let dir = tempdir();
+    let path = seed(
+        &dir,
+        &format!("{SEED}\n[processes.bad]\ncommand = \"  \"\n"),
+    );
+    let (app, mut rx) = build(&path);
+
+    let (status, body) = post_restart(app).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body["error"].as_str().expect("错误文案").contains("起不来"));
+    assert!(rx.try_recv().is_err(), "起不来的配置不该发出重启信号");
+}
+
+/// 未知键只是被忽略，启动与重启都照常；不能因为它让服务永远重启不了。
+#[tokio::test]
+async fn restart_ignores_unknown_keys() {
+    let dir = tempdir();
+    let path = seed(&dir, &format!("{SEED}prot = 19091\n"));
+    let (app, mut rx) = build(&path);
+
+    let (status, body) = post_restart(app).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert!(rx.try_recv().is_ok(), "未知键不该阻止重启");
+}
+
+#[tokio::test]
 async fn restart_reports_when_no_channel_is_wired() {
     let dir = tempdir();
     let path = seed(&dir, SEED);

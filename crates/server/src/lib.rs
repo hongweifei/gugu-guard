@@ -57,11 +57,15 @@ pub async fn run_server(
     let cors_layer = if state.cors_origins.is_empty() {
         CorsLayer::permissive()
     } else {
-        let origins: Vec<HeaderValue> = state
-            .cors_origins
-            .iter()
-            .filter_map(|o: &String| o.parse().ok())
-            .collect();
+        // 逐条解析后交给 CorsLayer：解析失败直接拒绝启动。旧做法会静默丢弃坏来源，
+        // 全部丢弃时跨域请求悄悄失效，用户只能看到浏览器拒绝而没有服务端线索。
+        let mut origins: Vec<HeaderValue> = Vec::with_capacity(state.cors_origins.len());
+        for origin in &state.cors_origins {
+            let value = HeaderValue::from_str(origin).map_err(|_| {
+                anyhow::anyhow!("daemon.web.cors_origins 里的 {origin:?} 不是合法的 HTTP 来源")
+            })?;
+            origins.push(value);
+        }
         CorsLayer::new()
             .allow_origin(origins)
             .allow_methods(tower_http::cors::Any)

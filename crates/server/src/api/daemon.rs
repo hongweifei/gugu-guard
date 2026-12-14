@@ -72,7 +72,7 @@ pub(super) async fn restart(State(state): State<AppState>) -> Response {
     };
     match AppConfig::load(path) {
         Ok(config) => {
-            let problems = config.problems();
+            let problems = config.blocking_problems();
             if !problems.is_empty() {
                 return (
                     StatusCode::BAD_REQUEST,

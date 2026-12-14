@@ -284,6 +284,65 @@ async fn broken_raw_text_leaves_the_file_untouched() {
     assert_eq!(std::fs::read_to_string(&path).expect("读回"), SEED);
 }
 
+/// 能解析但起不来的配置同样不能写盘：原实现先写、再校验、再拒绝，
+/// 磁盘上留下了一份重启就会失败的配置。
+#[tokio::test]
+async fn raw_text_that_cannot_start_leaves_the_file_untouched() {
+    let dir = tempdir();
+    let path = seed(&dir);
+    let broken = concat!(
+        "[daemon]\nnode_name = \"测试机\"\n\n",
+        "[daemon.web]\naddr = \"127.0.0.1\"\nport = 19090\n\n",
+        "[processes.bad]\ncommand = \"  \"\n",
+    );
+
+    let (status, body) = call(
+        build(&path),
+        "PUT",
+        "/api/v1/config/raw",
+        Some(json!({ "raw": broken })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("command"),
+        "{body}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("读回"),
+        SEED,
+        "被拒绝的配置不得覆盖原文件"
+    );
+}
+
+/// 未知键只是告警（启动也照常运行），不能把设置页的保存永久锁死。
+#[tokio::test]
+async fn unknown_keys_do_not_block_saving() {
+    let dir = tempdir();
+    let path = seed_text(
+        &dir,
+        "[daemon]\nnode_name = \"测试机\"\n\n[daemon.web]\naddr = \"127.0.0.1\"\nport = 19090\nprot = 19091\n",
+    );
+
+    let (status, body) = call(
+        build(&path),
+        "PUT",
+        "/api/v1/config",
+        Some(json!({ "daemon": { "node_name": "清理未知键" }, "nodes": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let saved = std::fs::read_to_string(&path).expect("读回");
+    assert!(saved.contains("清理未知键"), "{saved}");
+    assert!(
+        !saved.contains("prot ="),
+        "结构化保存应移除拼错的键：\n{saved}"
+    );
+}
+
 #[tokio::test]
 async fn validate_reports_problems_without_writing() {
     let dir = tempdir();

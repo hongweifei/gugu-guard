@@ -103,6 +103,12 @@ export const SECTIONS = [
                 hint: '开启后能访问面板的人可以新建、上传、改名与删除文件',
             },
             {
+                path: 'daemon.web.max_upload_mb',
+                label: '上传大小上限（MiB）',
+                type: 'number',
+                hint: '单次上传与分片续传的累计上限；0 表示不限制。修改后需重启守护进程生效',
+            },
+            {
                 path: 'daemon.web.terminal',
                 label: '内置终端',
                 type: 'switch',

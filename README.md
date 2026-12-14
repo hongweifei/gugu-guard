@@ -7,7 +7,7 @@
 ## 功能特性
 
 - **进程管理** — 启动、停止、重启、自动重启、崩溃恢复
-- **Web 管理面板** — 暗色主题 UI，动态表单，实时状态更新
+- **Web 管理面板** — 浅色 / 深色双主题，可跟随系统，动态表单，实时状态更新
 - **命令行工具** — 完整的 CLI，支持彩色表格输出
 - **日志捕获** — stdout/stderr 自动捕获，内存环形缓冲区 + 文件持久化 + 自动轮转
 - **健康检查** — TCP 端口 / HTTP 请求检测，连续失败达到阈值才判定重启，瞬时抖动不误伤
@@ -141,6 +141,11 @@ gugu --api-key "your-secret-key" run
 ```
 
 打开浏览器访问 `http://localhost:9090` 即可使用 Web 管理面板。
+
+面板默认跟随系统的深浅色。侧栏底部版本号旁是主题按钮，三档可选：跟随系统 / 浅色 / 深色；
+选择保存在浏览器里，下次打开沿用，切换时已打开的终端一并换色。菜单支持方向键选择、`Home` / `End`
+跳到首尾、`Esc` 关闭并回到按钮；对话框与抽屉打开时 `Esc` 只关最上面一层，`Tab` 在该层内循环，
+关闭后焦点回到触发它的位置。
 
 ### 开机自启
 
@@ -441,12 +446,12 @@ gugu-guard/
 - **视图登记**：导航顺序、标题、副标题、图标、顶栏工具、生命周期与节点可用性集中在 `web/js/views/registry.js`；侧栏渲染、标题栏与视图切换都读这一份，新增视图只改注册表与 `index.html` 里对应的 section。视图级样式集中在 `web/css/views.css`。
 - **主从视图**：左侧列表加右侧详情的视图用 `views/master.js` 的 `createMaster` 装配，`views/dbstack/` 把 store、list、detail、check、control、config、console、backup 按职责拆开，结构类名统一 `master-*`。
 - **错误上报**：`core/api.js` 只抛携带 `status` 与 `code` 的 `ApiError`，调用点一律走 `ui/report.js` 的 `reportError`；401 交给登录层处理，不重复弹出提示。
-- **前端检查**：`node web/tools/check.mjs` 校验 import 目标是否存在、依赖分层、导出面与 DOM id 四项，退出码非零即不通过。改动 `web/` 后需重新构建并重启守护进程才能看到效果，静态资源在编译期嵌入二进制。
+- **前端检查**：`node web/tools/check.mjs` 校验 import 目标是否存在、依赖分层、导出面、DOM id 与颜色字面量五项，退出码非零即不通过。颜色只允许在 `tokens.css` 里定义，其余样式与脚本必须引用变量。改动 `web/` 后需重新构建并重启守护进程才能看到效果，静态资源在编译期嵌入二进制。
 - **测试组织**：单元测试与被测模块同文件（`#[cfg(test)] mod tests`），需要临时目录或真实配置的集成测试放在各 crate 的 `tests/` 下，共享夹具放 `tests/common/mod.rs`。单个测试文件按资源域分文件：`crates/server/tests/api/` 下按进程、日志、监控、管理、文件、分组分域，`crates/core/src/tests/config/` 下按解析、校验、写回、路径、节点分文件，域内共享的装配放在同目录的 `support.rs` 或 `mod.rs`。
 
 ## 配置参考
 
-配置里出现结构体不认识的键时，启动日志与 `gugu check` 会指出完整路径，并在同层字段中给一个最接近的拼写建议（如 `memory_maxx（是否想写 memory_max）`）。这类键不阻止启动，但会被忽略，所以 `gugu check` 的结论会标注「N 个未知键被忽略」；`gugu reload` 与 `POST /api/v1/reload` 重载时同样会把新出现的未知键写进日志。
+配置里出现结构体不认识的键时，启动日志与 `gugu check` 会指出完整路径，并在同层字段中给一个最接近的拼写建议（如 `memory_maxx（是否想写 memory_max）`）。这类键不阻止启动，也不阻止设置页保存与重启，但会被忽略，所以 `gugu check` 的结论会标注「N 个未知键被忽略」；`gugu reload` 与 `POST /api/v1/reload` 重载时同样会把新出现的未知键写进日志。
 
 ### 守护进程配置
 
@@ -656,7 +661,7 @@ flowchart TB
     D --> R["顶栏「重启守护进程」<br/>POST /restart → 优雅停止 → 拉起继任进程"]
 ```
 
-- **校验与保存同一套判断** — `AppConfig::problems()` 检查字段取值、agent 定义（启用却没有定义、命令为空、环境变量键非法）、证书与自更新段、每个进程的配置、依赖环与未知键。设置页的「校验」按钮调 `/config/validate`，保存前后端再算一遍，不通过就返回 400 与逐条原因，磁盘保持原样
+- **校验与保存同一套判断** — `AppConfig::problems()` 检查字段取值、agent 定义（启用却没有定义、命令为空、环境变量键非法）、证书与自更新段、每个进程的配置、依赖环与未知键。设置页的「校验」按钮调 `/config/validate`，保存前后端再算一遍，不通过就返回 400 与逐条原因，磁盘保持原样；未知键只作提示，不会阻断保存
 - **结构化保存只写两段** — 请求体是 `{daemon, nodes}`。服务端先读盘取基线，把这两段覆盖上去再写回，进程表始终以磁盘为准。这样设置页的草稿不会把进程视图或 `gugu add` 的改动覆盖回去；进程的增删改继续走进程视图与 CLI
 - **保存即热重载** — 写盘后立刻把新配置推给运行态，进程表与通知目标立即生效，返回结果里 `reloaded` 表示运行态是否跟上。节点表与各子系统在启动时构建，改动按重启清单处理
 - **重启清单** — `restart_fields()` 拿新配置与启动快照逐段比对（`daemon.web`、`daemon.api_key`、`daemon.node_name`、`daemon.pid_file`、`daemon.log_dir`、`daemon.agent`、`daemon.webstack`、`daemon.dbstack`、`daemon.certs`、`daemon.update`、`nodes`），返回变化过的段与可读名称。面板在保存结论里逐条列出「重启后生效：<名称>」，并在报告底部给出重启入口
@@ -761,8 +766,9 @@ key = "certs/site/privkey.pem"
   `cert.chain-short`（缺中间证书）、`cert.chain-order`（链序不对）、`cert.key-unreadable`（私钥读不出）；
   私钥算法不在支持范围记为提示 `cert.key-unchecked`
 - **签发与续期** — 走 ACME HTTP-01：账户凭据落在 `state_dir`（缺省 `certs/acme/account.json`），挑战文件写进
-  `webroot` 下的 `.well-known/acme-challenge/`，签完即清理。新证书先写 `<文件名>.gugu-new`，旧文件备份为
-  `<文件名>.gugu-bak`，再改名就位，两个文件都替换成功才算完成
+  `webroot` 下的 `.well-known/acme-challenge/`，签完即清理。旧证书与私钥先备份为 `<文件名>.gugu-bak`，
+  新内容写同目录临时文件后改名就位；私钥先落盘，写证书失败时把私钥恢复成旧内容（首次签发则删除新私钥），
+  不会留下「新私钥配旧证书」的组合。私钥与账户凭据以 0600 落盘
 - **重载** — 续期成功后按 `daemon.webstack.write` 决定是否重载：开关开着就逐个重载已登记实例，关着就在返回体里
   说明去 Web 服务视图手动重载
 - **审计** — `cert.renew`（签发与续期证书），对象记订单名，失败原因写进备注

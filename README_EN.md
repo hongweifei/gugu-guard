@@ -7,7 +7,7 @@ A cross-platform process guardian and manager built with Rust. Manage your servi
 ## Features
 
 - **Process Management** — Start, stop, restart, auto-restart, crash recovery
-- **Web Dashboard** — Dark-themed UI, dynamic forms, real-time status updates
+- **Web Dashboard** — Light and dark themes, with an option to follow the system, dynamic forms, real-time status updates
 - **CLI Tool** — Full-featured command line with colored table output
 - **Log Capture** — Automatic stdout/stderr capture, in-memory ring buffer + file persistence + auto rotation
 - **Health Checks** — TCP port / HTTP request monitoring; restarts only after N consecutive failures (default 3), so transient blips don't kill healthy processes
@@ -138,6 +138,13 @@ gugu --api-key "your-secret-key" run
 ```
 
 Open `http://localhost:9090` in your browser to access the web dashboard.
+
+The panel follows the system's light/dark preference by default. A theme button next to the version number
+at the bottom of the sidebar offers three choices: follow system / light / dark. The choice is stored in the
+browser and reused on the next visit, and an open terminal is recolored when the theme changes. In the menu,
+the arrow keys move between choices, `Home` / `End` jump to the first or last, and `Esc` closes it and returns
+focus to the button. While a dialog or drawer is open, `Esc` closes only the top layer, `Tab` cycles inside
+that layer, and focus returns to whatever opened it.
 
 ### Auto-start on Boot
 
@@ -418,8 +425,9 @@ gugu-guard/
 - **Error reporting**: `core/api.js` throws only `ApiError` carrying `status` and `code`; call sites go through
   `reportError` in `ui/report.js`, and 401 is left to the login layer without a duplicate toast.
 - **Frontend check**: `node web/tools/check.mjs` verifies that every import target exists, plus layering, export
-  surface and DOM ids, exiting non-zero on failure. Changes under `web/` need a rebuild and a daemon restart, since
-  static assets are embedded at compile time.
+  surface, DOM ids and color literals, exiting non-zero on failure. Colors may only be defined in `tokens.css`;
+  every other style and script must reference a variable. Changes under `web/` need a rebuild and a daemon restart,
+  since static assets are embedded at compile time.
 - **Tests**: unit tests sit next to the module under test (`#[cfg(test)] mod tests`); integration tests that need a
   temp dir or a real config live in each crate's `tests/`, with shared fixtures in `tests/common/mod.rs`. A single test
   file is split by resource domain: `crates/server/tests/api/` separates processes, logs, monitoring, admin, files and
@@ -430,9 +438,9 @@ gugu-guard/
 
 When a config file has a key the schema does not know, the startup log and `gugu check` name its full
 path and suggest the closest field at the same level (for example `memory_maxx (did you mean
-memory_max?)`). Such keys never block startup, but they are ignored, so `gugu check` reports
-"N unknown keys ignored" in its verdict. `gugu reload` and `POST /api/v1/reload` log newly introduced
-unknown keys the same way.
+memory_max?)`). Such keys never block startup or a save and restart from the settings page, but they are
+ignored, so `gugu check` reports "N unknown keys ignored" in its verdict. `gugu reload` and
+`POST /api/v1/reload` log newly introduced unknown keys the same way.
 
 ### Daemon Configuration
 
@@ -704,7 +712,7 @@ flowchart TB
     D --> R["Restart daemon in the top bar<br/>POST /restart → graceful stop → successor process"]
 ```
 
-- **One validation for both paths** — `AppConfig::problems()` checks field values, agent definitions (enabled with no definition, empty command, illegal env keys), certificate and self-update sections, every process, dependency cycles and unknown keys. The panel's **Validate** button calls `/config/validate`; save recomputes the same list and refuses with 400 plus every reason, leaving the file untouched
+- **One validation for both paths** — `AppConfig::problems()` checks field values, agent definitions (enabled with no definition, empty command, illegal env keys), certificate and self-update sections, every process, dependency cycles and unknown keys. The panel's **Validate** button calls `/config/validate`; save recomputes the same list and refuses with 400 plus every reason, leaving the file untouched. Unknown keys are advisory and never block a save
 - **Structured saves write two sections** — the body is `{daemon, nodes}`. The server reads the file as the baseline, replaces those two sections and writes back, so the process table always stays as it is on disk. A settings draft therefore cannot overwrite edits made in the process view or through `gugu add`
 - **Save hot-reloads** — the new config is pushed to the runtime right after the write, so the process table and notification targets take effect immediately; `reloaded` reports whether the runtime kept up. The node table and the subsystems are built at boot, so their changes go through the restart list
 - **Restart list** — `restart_fields()` compares the saved config with the boot snapshot section by section (`daemon.web`, `daemon.api_key`, `daemon.node_name`, `daemon.pid_file`, `daemon.log_dir`, `daemon.agent`, `daemon.webstack`, `daemon.dbstack`, `daemon.certs`, `daemon.update`, `nodes`) and returns the changed ones with readable names. The panel lists each as "takes effect after restart" and puts the restart entry point at the end of the report
@@ -822,8 +830,10 @@ private key and hosts.
   `cert.key-unchecked`
 - **Issuance and renewal** — ACME over HTTP-01: account credentials land in `state_dir` (default
   `certs/acme/account.json`), challenge files go under `<webroot>/.well-known/acme-challenge/` and are removed
-  afterwards. A new certificate is written to `<file>.gugu-new`, the old file is copied to `<file>.gugu-bak`, and both
-  files are renamed into place before the order counts as done
+  afterwards. The old certificate and key are backed up as `<file>.gugu-bak`, and new content is written to a
+  same-directory temp file and renamed into place. The key is stored first; if writing the certificate fails, the key
+  is restored to its previous content (or removed on a first issuance), so a new key never ends up paired with an old
+  certificate. Keys and account credentials are written with mode 0600
 - **Reload** — after a successful renewal the daemon follows `daemon.webstack.write`: with the switch on it reloads
   every managed instance, with it off the response says to reload from the web view
 - **Audit** — `cert.renew`, with the order name as the target and failures in the detail

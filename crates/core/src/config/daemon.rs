@@ -114,15 +114,67 @@ impl Default for WebConfig {
 }
 
 impl WebConfig {
-    /// 校验文件浏览白名单：每个条目都指向一个具体目录，空条目会把整份配置目录放出去。
+    /// 校验监听参数、文件浏览白名单与跨域来源。
     ///
     /// # Errors
-    /// 条目为空或只是空白时返回 `GuguError::ConfigError`。
+    /// 端口为 0、地址为空、白名单条目为空，或跨域来源不是合法的 `协议://主机[:端口]`
+    /// （包括误写 `*`：留空本来就允许全部来源）时返回 `GuguError::ConfigError`。
     pub fn validate(&self) -> crate::error::Result<()> {
+        use crate::error::GuguError;
+
+        if self.port == Some(0) {
+            return Err(GuguError::ConfigError(
+                "daemon.web.port 不能为 0：端口 0 由系统随机分配，命令行与面板都无法按配置找到它"
+                    .into(),
+            ));
+        }
+        if self
+            .addr
+            .as_deref()
+            .is_some_and(|addr| addr.trim().is_empty())
+        {
+            return Err(GuguError::ConfigError(
+                "daemon.web.addr 不能为空；要监听全部地址请写 0.0.0.0".into(),
+            ));
+        }
         for (index, root) in self.fs_roots.iter().enumerate() {
             if root.as_os_str().to_string_lossy().trim().is_empty() {
-                return Err(crate::error::GuguError::ConfigError(format!(
+                return Err(GuguError::ConfigError(format!(
                     "daemon.web.fs_roots 第 {} 项为空，写具体目录",
+                    index + 1
+                )));
+            }
+        }
+        for (index, origin) in self.cors_origins.iter().enumerate() {
+            let value = origin.trim();
+            let rest = value
+                .strip_prefix("http://")
+                .or_else(|| value.strip_prefix("https://"));
+            let reason = if value.is_empty() {
+                Some("是空字符串".to_string())
+            } else if value == "*" {
+                Some("写 * 会让服务启动时崩溃；留空 cors_origins 本来就允许全部来源".to_string())
+            } else if value != origin {
+                Some("首尾不能有空白".to_string())
+            } else if !value.is_ascii()
+                || value
+                    .chars()
+                    .any(|c| c.is_control() || c.is_ascii_whitespace())
+            {
+                Some("含空白、控制字符或非 ASCII 字符".to_string())
+            } else if value == "null" {
+                // 沙箱 iframe / file:// 页面发来的 Origin 就是字面量 null。
+                None
+            } else if rest.is_none_or(str::is_empty) {
+                Some("必须以小写的 http:// 或 https:// 开头".to_string())
+            } else if rest.is_some_and(|rest| rest.contains(['/', '?', '#'])) {
+                Some("只能写到主机与端口，不要带路径或查询串".to_string())
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                return Err(GuguError::ConfigError(format!(
+                    "daemon.web.cors_origins 第 {} 项 {origin:?} {reason}",
                     index + 1
                 )));
             }

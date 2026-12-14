@@ -113,6 +113,65 @@ fn rejects_health_check_with_zero_fail_threshold() {
     assert!(config.validate().is_err(), "失败判定阈值为 0 应验证失败");
 }
 
+// ── 监听与跨域来源 ──────────────────────────────────────────
+
+mod web_validate {
+    use crate::config::WebConfig;
+
+    #[test]
+    fn rejects_port_zero_and_empty_addr() {
+        let port_zero = WebConfig {
+            port: Some(0),
+            ..WebConfig::default()
+        };
+        assert!(port_zero.validate().is_err(), "端口 0 无法按配置访问");
+
+        let empty_addr = WebConfig {
+            addr: Some("  ".into()),
+            ..WebConfig::default()
+        };
+        assert!(empty_addr.validate().is_err(), "空地址应被拒绝");
+    }
+
+    #[test]
+    fn rejects_invalid_cors_origins() {
+        for origin in [
+            "",
+            "  ",
+            "*",
+            "example.com",
+            "https://",
+            "https://a b",
+            "https://panel.example.com/",
+            "https://panel.example.com/app",
+            " https://panel.example.com",
+            "HTTPS://panel.example.com",
+        ] {
+            let web = WebConfig {
+                cors_origins: vec![origin.to_string()],
+                ..WebConfig::default()
+            };
+            assert!(
+                web.validate().is_err(),
+                "{origin:?} 应在保存前被拒绝；`*` 还会让 CorsLayer 在启动时 panic"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_http_origins() {
+        let web = WebConfig {
+            cors_origins: vec![
+                "http://localhost:3000".into(),
+                "https://panel.example.com:8443".into(),
+                "null".into(),
+            ],
+            ..WebConfig::default()
+        };
+        assert!(web.validate().is_ok(), "{:?}", web.validate());
+    }
+}
+
 // ── 守护语义新字段的默认值 ────────────────────────────────────
 
 mod guard_field_defaults {

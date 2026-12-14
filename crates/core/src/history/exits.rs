@@ -327,7 +327,12 @@ fn compact(path: &Path) {
         .lines()
         .filter(|line| serde_json::from_str::<JournalEntry>(line).is_ok_and(|e| e.at() >= cutoff))
         .collect();
-    match std::fs::write(path, format!("{}\n", kept.join("\n"))) {
+    let body = if kept.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", kept.join("\n"))
+    };
+    match crate::atomic::write(path, body.as_bytes()) {
         Ok(()) => tracing::debug!("退出日志已压缩: {}", path.display()),
         Err(e) => tracing::debug!("压缩退出日志失败 {}: {}", path.display(), e),
     }

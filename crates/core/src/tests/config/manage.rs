@@ -20,6 +20,45 @@ fn problems_gather_every_section() {
     assert!(text.contains("processes.web"), "{problems:?}");
 }
 
+/// 未知键只是被忽略，启动与 `gugu check` 都不拦；保存与重启不能因此被锁死。
+#[test]
+fn unknown_keys_are_warnings_not_blockers() {
+    let config = AppConfig {
+        unknown_keys: vec!["daemon.web.prot".into()],
+        ..AppConfig::default()
+    };
+    assert_eq!(config.problems().len(), 1);
+    assert!(
+        config.blocking_problems().is_empty(),
+        "{:?}",
+        config.blocking_problems()
+    );
+}
+
+#[test]
+fn invalid_process_names_are_rejected() {
+    for name in ["", "   ", " a", "a ", "a/b", "a\\b", ".", "..", "a\tb"] {
+        assert!(
+            crate::config::validate_process_name(name).is_err(),
+            "{name:?} 应被拒绝"
+        );
+    }
+    for name in ["web", "服务-1", "api.v2", "worker_1"] {
+        assert!(
+            crate::config::validate_process_name(name).is_ok(),
+            "{name:?} 应通过"
+        );
+    }
+
+    let mut config = AppConfig::default();
+    config.processes.insert("a/b".into(), minimal_config());
+    let problems = config.blocking_problems();
+    assert!(
+        problems.iter().any(|problem| problem.contains("a/b")),
+        "{problems:?}"
+    );
+}
+
 #[test]
 fn problems_report_a_dependency_cycle() {
     let mut config = AppConfig::default();

@@ -292,7 +292,7 @@ fn compact(path: &Path) {
     } else {
         format!("{}\n", kept.join("\n"))
     };
-    match std::fs::write(path, body) {
+    match crate::atomic::write(path, body.as_bytes()) {
         Ok(()) => tracing::debug!("审计日志已压缩: {}", path.display()),
         Err(e) => tracing::warn!("压缩审计日志失败 {}: {}", path.display(), e),
     }

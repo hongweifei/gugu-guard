@@ -1,3 +1,5 @@
+mod atomic;
+
 pub mod audit;
 pub mod cert;
 pub mod cgroup;

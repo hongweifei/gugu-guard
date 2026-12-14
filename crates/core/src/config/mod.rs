@@ -102,7 +102,42 @@ pub const RESTART_SCOPES: &[ScopeRule] = &[
     },
 ];
 
-/// 配置文件的备份名：`gugu.toml` → `gugu.toml.bak`。
+/// 校验进程名：它同时是接口路径段与配置表键，不能为空或看起来像路径。
+///
+/// 名称本身允许中文与常见符号（接口会做百分号编码），但路径分隔符、控制字符、
+/// 首尾空白以及 `.` / `..` 会让接口寻址或文件命名产生歧义，因此拒绝。
+///
+/// # Errors
+/// 名称为空、带首尾空白、含控制字符或路径分隔符、或等于 `.` / `..` 时返回
+/// `GuguError::ConfigError`，正文点出具体原因。
+pub fn validate_process_name(name: &str) -> crate::error::Result<()> {
+    use crate::error::GuguError;
+
+    if name.trim().is_empty() {
+        return Err(GuguError::ConfigError("进程名不能为空".into()));
+    }
+    if name.trim() != name {
+        return Err(GuguError::ConfigError(format!(
+            "进程名 '{name}' 首尾不能有空白"
+        )));
+    }
+    if name == "." || name == ".." {
+        return Err(GuguError::ConfigError(format!(
+            "进程名 '{name}' 会被接口当成路径段，换一个名字"
+        )));
+    }
+    if let Some(bad) = name
+        .chars()
+        .find(|c| c.is_control() || matches!(c, '/' | '\\'))
+    {
+        return Err(GuguError::ConfigError(format!(
+            "进程名 '{name}' 含有不能用于接口路径的字符 {bad:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// 配置文件里的备份名：`gugu.toml` → `gugu.toml.bak`。
 fn backup_path(path: &std::path::Path) -> std::path::PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(".bak");
@@ -221,7 +256,7 @@ impl AppConfig {
                 .parse::<DocumentMut>()
                 .map_err(|e| crate::error::GuguError::ConfigError(format!("解析配置失败: {e}")))?,
         };
-        std::fs::write(path, doc.to_string())
+        crate::atomic::write(path, doc.to_string().as_bytes())
             .map_err(|e| crate::error::GuguError::ConfigError(format!("写入配置文件失败: {e}")))?;
         Ok(())
     }
@@ -263,15 +298,16 @@ impl AppConfig {
                 crate::error::GuguError::ConfigError(format!("备份原配置失败: {e}"))
             })?;
         }
-        std::fs::write(path, raw)
+        crate::atomic::write(path, raw.as_bytes())
             .map_err(|e| crate::error::GuguError::ConfigError(format!("写入配置文件失败: {e}")))?;
         Ok(config)
     }
 
-    /// 全部配置问题：空表示可以保存并生效。
+    /// 全部配置问题：错误与未知键告警都在这里，供设置页一次性展示。
     ///
-    /// 只做形状与取值校验，不探测外部环境（对外地址缺 Key 这类暴露面检查
-    /// 在启动时由服务端执行），因此校验通过不代表重启一定能起来。
+    /// 未知键也在这里，因为设置页要把它们展示成提示；但未知键不阻止启动
+    /// （`load` 只告警），所以保存与重启这类「必须先能起来」的动作改用
+    /// [`Self::blocking_problems`]。
     #[must_use]
     pub fn problems(&self) -> Vec<String> {
         let mut problems: Vec<String> = self
@@ -279,6 +315,17 @@ impl AppConfig {
             .iter()
             .map(|key| format!("不认识的键 {key}：该项被忽略，请检查拼写与层级"))
             .collect();
+        problems.extend(self.blocking_problems());
+        problems
+    }
+
+    /// 会让守护进程起不来的问题；未知键不算：它只是被忽略。
+    ///
+    /// 只做形状与取值校验，不探测外部环境（对外地址缺 Key 这类暴露面检查
+    /// 在启动时由服务端执行），因此校验通过不代表重启一定能起来。
+    #[must_use]
+    pub fn blocking_problems(&self) -> Vec<String> {
+        let mut problems: Vec<String> = Vec::new();
         if let Err(error) = self.daemon.web.validate() {
             problems.push(error.to_string());
         }
@@ -291,6 +338,9 @@ impl AppConfig {
             problems.push(format!("daemon.update: {error}"));
         }
         for (name, process) in &self.processes {
+            if let Err(error) = validate_process_name(name) {
+                problems.push(error.to_string());
+            }
             if let Err(error) = process.validate() {
                 problems.push(format!("processes.{name}: {error}"));
             }

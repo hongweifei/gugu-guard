@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use agent_client_protocol::v1::schema::{ToolCallUpdate, ToolKind};
-use gugu_core::config::AgentPolicy;
+use gugu_core::config::{canonicalize_clean, AgentPolicy};
 use gugu_core::fs::Scope;
 
 /// 一次权限请求的裁决。
@@ -60,10 +60,12 @@ pub fn decide(policy: AgentPolicy, workspace: &Path, tool: &ToolCallUpdate) -> V
                 if locations.is_empty() {
                     return deny(policy, "没有给出生效路径，无法确认在工作目录内");
                 }
+                // agent 可能上报 8.3 短名或符号链接写法，而作用域根目录是真实路径：
+                // 比较前把两侧都归一成真实路径，否则同一目录会被判成「在外面」。
                 let scope = Scope::new(vec![workspace.to_path_buf()], false);
                 match locations
                     .iter()
-                    .find(|location| !scope.contains(&location.path))
+                    .find(|location| !scope.contains(&canonicalize_clean(&location.path)))
                 {
                     None => Verdict::Allow,
                     Some(outside) => Verdict::Deny(format!(
@@ -93,8 +95,9 @@ pub fn decide_path(policy: AgentPolicy, workspace: &Path, path: &Path, write: bo
         return deny(policy, "写文件");
     }
     if policy.confines_to_workspace() {
+        // agent 可能上报 8.3 短名或符号链接写法，比较前归一成真实路径。
         let scope = Scope::new(vec![workspace.to_path_buf()], false);
-        if !scope.contains(path) {
+        if !scope.contains(&canonicalize_clean(path)) {
             return Verdict::Deny(format!(
                 "路径 {} 不在会话工作目录内（workspace 档）",
                 path.display()
@@ -204,6 +207,48 @@ mod tests {
                 "{kind:?}"
             );
         }
+    }
+
+    /// agent 上报的路径与真实路径写法不同时仍算同一个目录：作用域根目录是真实路径，
+    /// 请求方给的是符号链接写法（Windows 上对应 8.3 短名），比较前两侧都要归一。
+    #[cfg(unix)]
+    #[test]
+    fn workspace_compares_real_paths_behind_links() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!(
+            "gugu-policy-links-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or_default()
+        ));
+        let real = root.join("real");
+        std::fs::create_dir_all(&real).expect("建真实目录");
+        let link = root.join("link");
+        symlink(&real, &link).expect("建符号链接");
+        std::fs::write(real.join("notes.md"), "x").expect("写工作目录内的文件");
+        std::fs::write(root.join("outside.md"), "x").expect("写工作目录外的文件");
+
+        let inside = link.join("notes.md");
+        let outside = root.join("outside.md");
+        let policy = AgentPolicy::Workspace;
+        let edit = |path: &Path| {
+            ToolCallUpdate::new(
+                ToolCallId::new("call-1"),
+                ToolCallUpdateFields::new()
+                    .kind(ToolKind::Edit)
+                    .locations(vec![ToolCallLocation::new(path.to_path_buf())]),
+            )
+        };
+
+        assert!(decide(policy, &real, &edit(&inside)).is_allowed());
+        assert!(decide_path(policy, &real, &inside, true).is_allowed());
+        assert!(!decide(policy, &real, &edit(&outside)).is_allowed());
+        assert!(!decide_path(policy, &real, &outside, true).is_allowed());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
